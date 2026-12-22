@@ -318,7 +318,8 @@
 - **Acceptance Criteria**:
   - [ ] Builds on tag push (v*)
   - [ ] Pushes to GitHub Container Registry
-  - [ ] Tags with version and latest
+  - [ ] Tags with version; `latest` only for a full release, not a pre-release
+  - [ ] Refuses a tag whose commit is not on `main`
   - [ ] Multi-platform (amd64, arm64)
 
 ### 4.3 Semantic Versioning
