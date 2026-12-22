@@ -13,9 +13,19 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # The tag is not trustworthy on its own: it can be pushed at any commit.
+      - name: The tagged commit is on main
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::Commit $SHA is not on main. Tag a commit that has been merged."
+            exit 1
+          fi
 
       - name: Generate release notes
         id: notes
@@ -35,9 +45,12 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Create release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           body: ${{ steps.notes.outputs.NOTES }}
+          # A candidate (v1.2.0-rc.1) must not be presented as the latest release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: |
             Dockerfile
             docker-compose.yml
