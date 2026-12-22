@@ -161,7 +161,8 @@ PR merge to `main` is blocked if any step fails.
 **`docker.yml`** — Runs on tag push matching `v*.*.*`:
 1. Build multi-platform Docker image (linux/amd64, linux/arm64)
 2. Push to GitHub Container Registry (`ghcr.io/[owner]/vbs-app`)
-3. Tag with version and `latest`
+3. Tag with the version; a full release also moves `latest`, a pre-release does not
+4. Refuse a tag whose commit is not on `main`
 
 **`release.yml`** — Runs on tag push matching `v*.*.*`:
 1. Generate CHANGELOG from conventional commits since last tag
