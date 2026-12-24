@@ -39,3 +39,28 @@ test("sends a pending invitation again with the same link", async ({ page }) => 
   await expect(page.getByRole("status").filter({ hasText: email })).toContainText("not emailed");
   await expect(page.getByLabel("Invitation link")).toHaveValue(link);
 });
+
+async function resendThenFindRow(page: Page) {
+  const email = address();
+  await invite(page, email);
+  await expect(page.getByLabel("Invitation link")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: `Send again to ${email}` }).click();
+  await expect(page.getByLabel("Invitation link")).toBeVisible();
+  page.on("dialog", (dialog) => dialog.accept());
+  return { email, cancel: page.getByRole("row").filter({ hasText: email }).getByRole("button", { name: "Cancel" }) };
+}
+
+test("cancelling takes the dead link off the page", async ({ page }) => {
+  const { email, cancel } = await resendThenFindRow(page);
+  await cancel.click();
+  await expect(page.getByRole("row").filter({ hasText: email })).toHaveCount(0);
+  await expect(page.getByLabel("Invitation link")).toHaveCount(0);
+});
+
+test("says when a cancel fails", async ({ page }) => {
+  const { cancel } = await resendThenFindRow(page);
+  await page.route("**/api/admin/invite?id=*", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await cancel.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not cancel" })).toBeVisible();
+});

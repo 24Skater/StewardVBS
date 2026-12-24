@@ -52,12 +52,13 @@ export default function InvitationsList({ invitations }: InvitationsListProps) {
     }
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(id: string, email: string) {
     if (!confirm("Are you sure you want to cancel this invitation?")) {
       return;
     }
 
     setDeletingId(id);
+    setError(null);
 
     try {
       const response = await fetch(`/api/admin/invite?id=${id}`, {
@@ -65,10 +66,15 @@ export default function InvitationsList({ invitations }: InvitationsListProps) {
       });
 
       if (response.ok) {
-        router.refresh();
+        // Its link is dead now.
+        setOutcome((shown) => (shown?.email === email ? null : shown));
+      } else {
+        setError(`Could not cancel the invitation for ${email}. Try again.`);
       }
+      // Also after a failure: it may have been used or cancelled elsewhere.
+      router.refresh();
     } catch {
-      // Ignore errors
+      setError("Could not cancel. Check your connection and try once more.");
     } finally {
       setDeletingId(null);
     }
@@ -166,7 +172,7 @@ export default function InvitationsList({ invitations }: InvitationsListProps) {
                     {sendingId === invitation.id ? "Sending..." : "Send again"}
                   </button>
                   <button
-                    onClick={() => handleDelete(invitation.id)}
+                    onClick={() => handleDelete(invitation.id, invitation.email)}
                     disabled={deletingId === invitation.id}
                     className="text-red-600 hover:text-red-900 disabled:opacity-50"
                   >
