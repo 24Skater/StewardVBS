@@ -3,10 +3,11 @@ import type { UserRole } from '@prisma/client'
 import { prisma } from './prisma'
 import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
+import { checkRateLimit } from './rate-limit'
 import { churchUrl } from './platform-domain'
 import { escapeHtml } from './xss-protection'
 
-export type Delivery = 'sent' | 'not-set-up' | 'failed'
+export type Delivery = 'sent' | 'not-set-up' | 'failed' | 'limited'
 
 interface Invite {
   orgId: string
@@ -24,6 +25,32 @@ const ROLES: Record<UserRole, string> = {
 
 /** The name an install carries until somebody gives the church one. */
 const UNNAMED_CHURCH = 'Our Church'
+
+const PER_ADDRESS = { windowMs: 10 * 60 * 1000, maxRequests: 3 }
+/** Enough to invite a whole team in one sitting. */
+const PER_CHURCH = { windowMs: 60 * 60 * 1000, maxRequests: 50 }
+
+/**
+ * Seconds before another invitation may be mailed to this address, or 0.
+ * Keyed on the address, not the invitation, which is new each time somebody is
+ * invited again. The limiter adds the church to the key.
+ */
+export async function mailWait(email: string): Promise<number> {
+  if (!isEmailSetUp()) return 0
+  try {
+    for (const [key, limit] of [
+      [`invite-mail:${email}`, PER_ADDRESS],
+      ['invite-mail-all', PER_CHURCH],
+    ] as const) {
+      const result = await checkRateLimit(key, limit)
+      if (!result.success) return result.retryAfter ?? limit.windowMs / 1000
+    }
+  } catch {
+    // An install without Redis can still send: only signed-in admins get here.
+    logger.warn('Invitation mail limit not checked: Redis is unavailable')
+  }
+  return 0
+}
 
 /** The church's own address when hosted, and its name if anybody has given it one. */
 async function churchFor(orgId: string) {
@@ -56,10 +83,11 @@ function compose(invite: Invite, inviter: string, church: string | null | undefi
  * Emails an invitation that already exists. Never throws over the mail: the
  * administrator gets the link either way, and is told what happened to it.
  */
-export async function deliverInvitation(invite: Invite, inviter: string) {
+export async function deliverInvitation(invite: Invite, inviter: string, wait = 0) {
   const church = await churchFor(invite.orgId)
   const inviteUrl = `${church.base}/auth/register?token=${invite.token}`
   if (!isEmailSetUp()) return { delivery: 'not-set-up' as Delivery, inviteUrl }
+  if (wait) return { delivery: 'limited' as Delivery, inviteUrl }
 
   try {
     await sendMail(compose(invite, inviter, church.name, inviteUrl))

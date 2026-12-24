@@ -2,26 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit } from "@/lib/rate-limit";
-import { deliverInvitation } from "@/lib/invite-email";
+import { deliverInvitation, mailWait } from "@/lib/invite-email";
 import { logger } from "@/lib/logger";
 import { mailErrorFields } from "@/lib/mail";
 
 const schema = z.object({ id: z.string().min(1) });
-const LIMIT = { windowMs: 10 * 60 * 1000, maxRequests: 3 };
-
-/** Seconds to wait, or 0 to go ahead. */
-async function retryAfter(id: string): Promise<number> {
-  try {
-    const result = await checkRateLimit(`invite-resend:${id}`, LIMIT);
-    return result.success ? 0 : (result.retryAfter ?? LIMIT.windowMs / 1000);
-  } catch {
-    // An install without Redis can still resend: only signed-in admins get here.
-    logger.warn("Resend limit not checked: Redis is unavailable");
-    return 0;
-  }
-}
-
 export async function POST(req: Request) {
   try {
     await requireRole("ADMIN");
@@ -43,11 +28,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const wait = await retryAfter(invitation.id);
+    const wait = await mailWait(invitation.email);
     if (wait) {
       const minutes = Math.ceil(wait / 60);
       return NextResponse.json(
-        { error: `Already sent a few times. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` },
+        { error: `Too many invitation emails were sent. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` },
         { status: 429 }
       );
     }

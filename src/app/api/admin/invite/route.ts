@@ -5,7 +5,7 @@ import { createInvitation } from "@/lib/invitations";
 import { auditLog } from "@/lib/audit-log";
 import { prisma } from "@/lib/prisma";
 import { UserRole } from "@/lib/constants";
-import { deliverInvitation } from "@/lib/invite-email";
+import { deliverInvitation, mailWait } from "@/lib/invite-email";
 import { logger } from "@/lib/logger";
 import { mailErrorFields } from "@/lib/mail";
 
@@ -43,7 +43,9 @@ export async function POST(req: Request) {
       );
     }
 
-    // Create the invitation
+    // Over the limit still creates, so nobody is blocked: only the mail stops.
+    const wait = await mailWait(normalizedEmail);
+
     const invitation = await createInvitation(
       normalizedEmail,
       role as UserRole,
@@ -65,7 +67,8 @@ export async function POST(req: Request) {
 
     const { delivery, inviteUrl } = await deliverInvitation(
       invitation,
-      session.user.name || session.user.email || "An administrator"
+      session.user.name || session.user.email || "An administrator",
+      wait
     );
 
     return NextResponse.json({

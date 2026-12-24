@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 export interface InviteOutcome {
   email: string;
   inviteUrl: string;
-  delivery: "sent" | "not-set-up" | "failed";
+  delivery: "sent" | "not-set-up" | "failed" | "limited";
 }
 
 function message({ delivery, email }: InviteOutcome): string {
@@ -14,6 +14,9 @@ function message({ delivery, email }: InviteOutcome): string {
   }
   if (delivery === "not-set-up") {
     return `Invitation ready, but not emailed to ${email}: email is not set up. Copy the link and send it yourself.`;
+  }
+  if (delivery === "limited") {
+    return `Invitation ready, but not emailed to ${email}: too many invitation emails were sent just now. Any link emailed to them before no longer works. Copy this link and send it yourself, or use Send again later.`;
   }
   return `Invitation ready, but the email to ${email} failed. Copy the link and send it yourself.`;
 }

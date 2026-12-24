@@ -6,9 +6,11 @@ import { applyOrgScope } from '@/lib/tenancy'
  * Two churches in one in-memory database, behind the real tenancy guard: the
  * fake applies `applyOrgScope` exactly as lib/prisma.ts does.
  */
-const { state, limit } = vi.hoisted(() => ({
+const { state, limit, requireRole, log } = vi.hoisted(() => ({
   state: { orgId: 'org-a', rows: [] as any[] },
   limit: vi.fn(),
+  requireRole: vi.fn(),
+  log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
 const ORGS: Record<string, any> = {
@@ -61,11 +63,8 @@ vi.mock('@/lib/prisma', () => {
   }
 })
 vi.mock('@/lib/org-resolve', () => ({ requireOrgId: async () => state.orgId }))
-vi.mock('@/lib/auth', () => ({
-  requireRole: async () => ({
-    user: { id: state.orgId === 'org-a' ? 'admin-a' : 'admin-b', ...USERS[state.orgId === 'org-a' ? 'admin-a' : 'admin-b'] },
-  }),
-}))
+vi.mock('@/lib/auth', () => ({ requireRole }))
+vi.mock('@/lib/logger', () => ({ logger: log }))
 vi.mock('@/lib/audit-log', () => ({ auditLog: vi.fn() }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: limit }))
 
@@ -86,13 +85,29 @@ async function useServer(mode: 'accept' | 'reject') {
   vi.stubEnv('EMAIL_SERVER_PORT', String(server.port))
 }
 
-/** Everything written to the process's output, console and logger alike. */
-const printed = () => JSON.stringify(output.map((spy) => spy.mock.calls.map((call: unknown[]) => String(call))))
+/** Everything written to the logger and the console. */
+const printed = () =>
+  JSON.stringify([log, ...output].map((spy) => ('mock' in spy ? spy.mock.calls : Object.values(spy as typeof log).map((fn) => fn.mock.calls))))
+
+/** A limiter that counts, per church as `orgScopedKey` does. */
+function countingLimiter() {
+  const counts = new Map<string, number>()
+  return async (key: string, { maxRequests }: { maxRequests: number }) => {
+    const scoped = `${state.orgId}:${key}`
+    counts.set(scoped, (counts.get(scoped) ?? 0) + 1)
+    return { success: counts.get(scoped)! <= maxRequests, retryAfter: 600 }
+  }
+}
 
 beforeEach(() => {
   state.orgId = 'org-a'
   state.rows = []
-  limit.mockReset().mockResolvedValue({ success: true })
+  limit.mockReset().mockImplementation(countingLimiter())
+  Object.values(log).forEach((fn) => fn.mockClear())
+  requireRole.mockReset().mockImplementation(async () => {
+    const id = state.orgId === 'org-a' ? 'admin-a' : 'admin-b'
+    return { user: { id, ...USERS[id] } }
+  })
   vi.stubEnv('NEXTAUTH_URL', 'https://vbs.church.org/')
   vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
   vi.stubEnv('EMAIL_SERVER_HOST', '')
@@ -101,7 +116,6 @@ beforeEach(() => {
     vi.spyOn(console, 'log'),
     vi.spyOn(console, 'error'),
     vi.spyOn(console, 'warn'),
-    vi.spyOn(process.stdout, 'write'),
   ]
 })
 
@@ -179,7 +193,7 @@ describe('sending again', () => {
     expect(decodeMail(server!.messages[0])).toContain(first.invitation.inviteUrl)
   })
 
-  it('is limited per invitation', async () => {
+  it('is limited per address', async () => {
     const { invitation } = await invite()
     limit.mockResolvedValue({ success: false, retryAfter: 120 })
     await useServer('accept')
@@ -188,7 +202,6 @@ describe('sending again', () => {
 
     expect(response.status).toBe(429)
     expect((await response.json()).error).toContain('2 minutes')
-    expect(limit).toHaveBeenCalledWith(`invite-resend:${invitation.id}`, expect.anything())
     expect(server!.messages).toHaveLength(0)
   })
 
@@ -205,6 +218,57 @@ describe('sending again', () => {
     const { invitation } = await invite()
     state.rows = state.rows.map((row) => ({ ...row, ...change }))
     expect((await RESEND(json({ id: invitation.id }))).status).toBe(404)
+  })
+})
+
+describe('how much can be sent', () => {
+  it('mails one address three times however often it is invited or resent', async () => {
+    await useServer('accept')
+    let last: any
+    for (let i = 0; i < 12; i++) last = await invite()
+    const again = await RESEND(json({ id: last.invitation.id }))
+
+    expect(server!.messages).toHaveLength(3)
+    expect(again.status).toBe(429)
+    expect(last).toMatchObject({ success: true, delivery: 'limited' })
+    expect(last.invitation.inviteUrl).toContain(state.rows[0].token)
+  })
+
+  it('mails a team of fifty in an hour and no more', async () => {
+    await useServer('accept')
+    const results = []
+    for (let i = 0; i < 51; i++) results.push((await invite('STAFF', `p${i}@example.org`)).delivery)
+
+    expect(server!.messages).toHaveLength(50)
+    expect(results[50]).toBe('limited')
+    expect(state.rows).toHaveLength(51)
+    state.orgId = 'org-b'
+    expect((await invite()).delivery).toBe('sent')
+  })
+
+  it('counts nothing when there is no mail server', async () => {
+    for (let i = 0; i < 5; i++) await invite()
+    expect(limit).not.toHaveBeenCalled()
+  })
+})
+
+describe('who may send', () => {
+  it.each([
+    ['inviting', () => POST(json({ email: EMAIL, role: 'STAFF' }))],
+    ['sending again', () => RESEND(json({ id: 'inv-1-org-a' }))],
+  ])('%s asks for an administrator, and a refusal sends nothing', async (_name, call) => {
+    await invite()
+    await useServer('accept')
+    const before = JSON.stringify(state.rows)
+    requireRole.mockClear().mockRejectedValue(new Error('This action requires ADMIN role or higher'))
+
+    const response = await call()
+
+    expect(requireRole).toHaveBeenCalledWith('ADMIN')
+    expect(response.ok).toBe(false)
+    expect(await response.text()).not.toContain('token=')
+    expect(server!.messages).toHaveLength(0)
+    expect(JSON.stringify(state.rows)).toBe(before)
   })
 })
 
