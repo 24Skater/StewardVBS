@@ -40,7 +40,7 @@ export default function Navigation() {
     );
   }
 
-  if (!session) {
+  if (!session?.user) {
     return (
       <header className="border-b border-[var(--st-border)] bg-[var(--st-surface)] shadow-sm">
         <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">

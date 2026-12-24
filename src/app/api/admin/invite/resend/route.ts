@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { deliverInvitation, mailWait } from "@/lib/invite-email";
 import { logger } from "@/lib/logger";
 import { mailErrorFields } from "@/lib/mail";
+import { errorResponse } from "@/lib/error-response";
 
 const schema = z.object({ id: z.string().min(1) });
 export async function POST(req: Request) {
@@ -47,6 +48,6 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     logger.error(mailErrorFields(error), "Resend invitation failed");
-    return NextResponse.json({ error: "Failed to send the invitation again" }, { status: 500 });
+    return errorResponse(error, "Failed to send the invitation again");
   }
 }

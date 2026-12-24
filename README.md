@@ -274,12 +274,14 @@ Use `pm2` or a `systemd` unit to keep the process running across reboots.
 
 All configuration is via environment variables. Start from `.env.example`.
 
+**Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it. With Microsoft sign-in, also set `AZURE_AD_TENANT_ID` to your organisation: without one, Microsoft sign-in does not accept invitations. With password login off, somebody who accepts an invitation loses their old password: if you turn passwords back on, they must reset it.
+
 ### Required
 
 | Variable | Description |
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string — `postgresql://user:pass@host:5432/db` |
-| `NEXTAUTH_URL` | Full public URL of the app — `https://vbs.yourchurch.org` |
+| `NEXTAUTH_URL` | Full public URL of the app — `https://vbs.yourchurch.org`. Needed in production: without it no sign-in, password reset or invitation email is sent |
 | `NEXTAUTH_SECRET` | Randomly generated 32-byte base64 string |
 
 ### Email — sign-in links, password resets and invitations

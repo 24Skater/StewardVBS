@@ -32,6 +32,7 @@ export default function SignInForm() {
 
   // Show success message if user just registered
   const justRegistered = searchParams?.get("registered") === "true";
+  const justJoined = searchParams?.get("joined") === "true";
 
   // Check for account lockout
   useEffect(() => {
@@ -140,6 +141,11 @@ export default function SignInForm() {
           <p className="text-sm text-green-800">
             Account created successfully! You can now sign in.
           </p>
+        </div>
+      )}
+      {justJoined && (
+        <div className="rounded-md bg-green-50 p-4">
+          <p className="text-sm text-green-800">You have joined. Sign in to continue.</p>
         </div>
       )}
       {lockoutMessage && (

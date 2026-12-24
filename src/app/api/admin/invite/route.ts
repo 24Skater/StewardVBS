@@ -8,6 +8,8 @@ import { UserRole } from "@/lib/constants";
 import { deliverInvitation, mailWait } from "@/lib/invite-email";
 import { logger } from "@/lib/logger";
 import { mailErrorFields } from "@/lib/mail";
+import { isMemberOfCurrentOrg } from "@/lib/membership";
+import { errorResponse } from "@/lib/error-response";
 
 const inviteSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -31,14 +33,15 @@ export async function POST(req: Request) {
     const { email, role } = result.data;
     const normalizedEmail = email.toLowerCase();
 
-    // Check if user already exists
+    // Only this church's own team is refused: an account elsewhere gets the same
+    // answer as nobody, so the answer does not say who has one.
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
 
-    if (existingUser) {
+    if (existingUser && (await isMemberOfCurrentOrg(existingUser.id))) {
       return NextResponse.json(
-        { error: "A user with this email already exists" },
+        { error: "This person is already on your team" },
         { status: 400 }
       );
     }
@@ -85,10 +88,7 @@ export async function POST(req: Request) {
   } catch (error) {
     // Not the error itself: a database error can quote the address and token.
     logger.error(mailErrorFields(error), "Invitation failed");
-    return NextResponse.json(
-      { error: "Failed to create invitation" },
-      { status: 500 }
-    );
+    return errorResponse(error, "Failed to create invitation");
   }
 }
 
@@ -111,11 +111,8 @@ export async function GET() {
 
     return NextResponse.json({ invitations });
   } catch (error) {
-    console.error("Get invitations error:", error);
-    return NextResponse.json(
-      { error: "Failed to get invitations" },
-      { status: 500 }
-    );
+    logger.error(mailErrorFields(error), "Get invitations failed");
+    return errorResponse(error, "Failed to get invitations");
   }
 }
 
@@ -158,11 +155,8 @@ export async function DELETE(req: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Delete invitation error:", error);
-    return NextResponse.json(
-      { error: "Failed to delete invitation" },
-      { status: 500 }
-    );
+    logger.error(mailErrorFields(error), "Delete invitation failed");
+    return errorResponse(error, "Failed to delete invitation");
   }
 }
 

@@ -71,6 +71,19 @@ export function isLocalPasswordLoginAllowed(env: EnvBag = process.env): boolean 
 }
 
 /**
+ * Whether Microsoft sign-in is limited to one organisation's own directory. With
+ * "any tenant" anyone can make a directory and type any address into it, so the
+ * address a login carries proves nothing.
+ */
+export function isOneMicrosoftTenant(env: EnvBag = process.env): boolean {
+  const tenant = env.AZURE_AD_TENANT_ID?.trim().toLowerCase();
+  return Boolean(tenant) && !MANY_TENANTS.includes(tenant!);
+}
+
+/** The last is the fixed id of the tenant that holds personal accounts. */
+const MANY_TENANTS = ["common", "organizations", "consumers", "9188040d-6c67-4c5b-b112-36a304b66dad"];
+
+/**
  * The claims this code cares about, from an OIDC ID token.
  *
  * `email_verified` arrives as either a boolean or the string "true" depending

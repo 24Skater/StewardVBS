@@ -1,7 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fakeSmtp, decodeMail } from '@/lib/__tests__/helpers/fake-smtp'
 
-const { log } = vi.hoisted(() => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+const { log, later, church, limit } = vi.hoisted(() => ({
+  log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  later: [] as (() => Promise<unknown>)[],
+  church: { slug: 'grace' },
+  limit: vi.fn(),
+}))
+
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: (work: () => Promise<unknown>) => void later.push(work),
+}))
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: limit, getClientIdentifier: () => '10.1.1.1' }))
 
 vi.mock('@/lib/logger', () => ({ logger: log }))
 vi.mock('@/lib/prisma', () => ({
@@ -11,10 +22,11 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-vi.mock('@/lib/org-resolve', () => ({ currentOrg: async () => ({ orgId: 'o1', slug: 'grace' }) }))
+vi.mock('@/lib/org-resolve', () => ({ currentOrg: async () => ({ orgId: 'o1', slug: church.slug }) }))
 
 import { POST as forgotPassword } from '@/app/api/auth/forgot-password/route'
-import { sendMagicLink } from '@/lib/magic-link'
+import { sendMagicLink, redirectTarget } from '@/lib/magic-link'
+import { prisma } from '@/lib/prisma'
 import nodemailer from 'nodemailer'
 
 const EMAIL = 'ada@example.org'
@@ -28,11 +40,21 @@ async function useServer(mode: 'accept' | 'reject') {
   vi.stubEnv('EMAIL_SERVER_PORT', String(server.port))
 }
 
-const askForReset = () =>
-  forgotPassword(new Request('http://localhost/x', { method: 'POST', body: JSON.stringify({ email: EMAIL }) }))
+/** Posts the request, then does the work the route leaves for after its answer. */
+async function askForReset(headers: Record<string, string> = {}, email = EMAIL) {
+  const request = new Request('http://localhost/x', { method: 'POST', headers, body: JSON.stringify({ email }) })
+  const response = await forgotPassword(request)
+  for (const work of later.splice(0)) await work()
+  return response
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
+  limit.mockResolvedValue({ success: true })
+  later.length = 0
+  vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
+  vi.stubEnv('AUTH_URL', '')
+  vi.stubEnv('NEXTAUTH_URL', 'http://localhost:3000')
   vi.stubEnv('EMAIL_SERVER', '')
   vi.stubEnv('EMAIL_SERVER_USER', '')
 })
@@ -204,3 +226,126 @@ describe('with passwords off and no mail server, in production', () => {
     expect(failed).toBe(true)
   })
 })
+
+const HOSTED = 'https://grace-stewardvbs.app.example.test'
+const MAIN_LINK =
+  'https://app.example.test/api/auth/callback/email?callbackUrl=https%3A%2F%2Fapp.example.test%2Fdashboard&token=s3cret&email=ada%40example.org'
+
+function hosted() {
+  vi.stubEnv('PLATFORM_ROOT_DOMAIN', 'example.test')
+  vi.stubEnv('NEXTAUTH_URL', 'https://app.example.test')
+}
+
+describe('a hosted church', () => {
+  it('gets its sign-in link, and the way back, at its own address', async () => {
+    hosted()
+    await useServer('accept')
+    await sendMagicLink(EMAIL, MAIN_LINK)
+
+    const mail = decodeMail(server!.messages[0])
+    expect(mail).toContain(`${HOSTED}/api/auth/callback/email?callbackUrl=${encodeURIComponent(`${HOSTED}/dashboard`)}&token=s3cret`)
+    expect(mail).not.toContain('//app.example.test')
+  })
+
+  it.each([
+    [`${HOSTED}/dashboard`, `${HOSTED}/dashboard`],
+    ['https://app.example.test/x', 'https://app.example.test/x'],
+    ['/dashboard', 'https://app.example.test/dashboard'],
+    ['//evil.test/x', 'https://app.example.test//evil.test/x'],
+    ['https://evil.test/x', 'https://app.example.test'],
+    ['https:\\\\evil.test', 'https://app.example.test'],
+    ['https://grace-stewardvbs.app.example.test.evil.test/', 'https://app.example.test'],
+    ['https://other-stewardvbs.app.example.test/', 'https://app.example.test'],
+    ['http://grace-stewardvbs.app.example.test/', 'https://app.example.test'],
+    ['javascript:alert(1)', 'https://app.example.test'],
+    ['not a url', 'https://app.example.test'],
+  ])('is sent from %s to %s', async (url, target) => {
+    hosted()
+    await expect(redirectTarget({ url, baseUrl: 'https://app.example.test' })).resolves.toBe(target)
+  })
+})
+
+describe('with no address configured, in production', () => {
+  function unconfigured() {
+    vi.stubEnv('NEXTAUTH_URL', '')
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', '')
+    vi.stubEnv('NODE_ENV', 'production')
+  }
+
+  it('emails no sign-in link, and says what to set', async () => {
+    unconfigured()
+    await useServer('accept')
+    await expect(sendMagicLink(EMAIL, LINK)).rejects.toThrow()
+
+    expect(server!.messages).toHaveLength(0)
+    expect(JSON.stringify(log.error.mock.calls)).toContain('NEXTAUTH_URL')
+    expect(logged()).not.toContain('s3cret')
+  })
+
+  it('emails no reset link, keeps the old ones, and answers the same for anybody', async () => {
+    unconfigured()
+    await useServer('accept')
+    const known = await askForReset()
+    const unknown = await askForReset({}, 'nobody@example.org')
+
+    expect([known.status, unknown.status]).toEqual([503, 503])
+    expect(await known.json()).toEqual(await unknown.json())
+    expect(server!.messages).toHaveLength(0)
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(JSON.stringify(log.error.mock.calls)).toContain('NEXTAUTH_URL')
+  })
+
+  it('still sends a hosted church its own address', async () => {
+    unconfigured()
+    vi.stubEnv('PLATFORM_ROOT_DOMAIN', 'example.test')
+    await useServer('accept')
+    await sendMagicLink(EMAIL, 'http://0.0.0.0:3000/api/auth/callback/email?token=s3cret')
+    expect(decodeMail(server!.messages[0])).toContain(`${HOSTED}/api/auth/callback/email?token=s3cret`)
+  })
+})
+
+describe('asking for a reset', () => {
+  it('ignores the headers a request brings', async () => {
+    await useServer('accept')
+    await askForReset({ host: 'evil.test', 'x-forwarded-host': 'evil.test', 'x-forwarded-proto': 'https' })
+    const mail = decodeMail(server!.messages[0])
+    expect(mail).toContain('http://localhost:3000/auth/reset-password/')
+    expect(mail).not.toContain('evil.test')
+  })
+
+  it('answers before it looks anybody up', async () => {
+    const request = new Request('http://localhost/x', { method: 'POST', body: JSON.stringify({ email: EMAIL }) })
+    const response = await forgotPassword(request)
+
+    expect(response.status).toBe(200)
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(later).toHaveLength(1)
+  })
+
+  it('is limited per client, whether or not the account exists', async () => {
+    limit.mockImplementation(async (asked: string) => ({ success: asked !== 'reset-client:10.1.1.1' }))
+    const response = await askForReset()
+
+    expect(response.status).toBe(429)
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('over the limit for one address, answers as usual, sends nothing and leaves earlier links', async () => {
+    limit.mockImplementation(async (asked: string) => ({ success: asked !== 'reset-mail:ada@example.org' }))
+    const response = await askForReset({}, 'Ada@Example.org')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(await (await askForReset({}, 'nobody@example.org')).json())
+    // Once for the other address; never for the limited one.
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'nobody@example.org' } })
+  })
+
+  it('still works when the limiter has no Redis', async () => {
+    limit.mockRejectedValue(new Error('Redis is required in production'))
+    await useServer('accept')
+    expect((await askForReset()).status).toBe(200)
+    expect(server!.messages).toHaveLength(1)
+  })
+})
+

@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getActiveEvent } from "@/lib/event";
-import { requireAuth } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getSession, requireAuth } from "@/lib/auth";
 import { Users, DollarSign, Clock, CheckCircle2, BarChart3, ClipboardList, Calendar, Settings } from "lucide-react";
 import { Button } from "@steward-apps/ui";
 
 export default async function Dashboard() {
-  await requireAuth();
+  // Somebody who does not belong to this church has a cookie but no user here.
+  if (!(await getSession())?.user) redirect("/auth/signin");
+  const { user } = await requireAuth();
+  // Children are named only to roles that may open their pages.
+  const seesStudents = user.role !== "VIEWER";
 
   try {
     const event = await getActiveEvent();
@@ -46,17 +51,14 @@ export default async function Dashboard() {
         where: { eventId: event.id },
         select: { studentId: true },
       }),
-      prisma.student.findMany({
-        where: { events: { some: { eventId: event.id } } },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: {
-          id: true,
-          name: true,
-          category: true,
-          createdAt: true,
-        },
-      }),
+      seesStudents
+        ? prisma.student.findMany({
+            where: { events: { some: { eventId: event.id } } },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+            select: { id: true, name: true, category: true, createdAt: true },
+          })
+        : [],
       prisma.attendance.count({
         where: {
           eventId: event.id,
@@ -318,7 +320,7 @@ export default async function Dashboard() {
           </div>
 
           {/* Recently Enrolled */}
-          <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
+          {seesStudents && <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-[var(--st-fg)]">Recently Enrolled</h2>
               <Link href="/students" className="text-sm text-[var(--st-primary)] hover:underline">
@@ -355,7 +357,7 @@ export default async function Dashboard() {
                 </p>
               )}
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* Payment Breakdown */}

@@ -13,12 +13,16 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
-import { sendMagicLink } from "@/lib/magic-link";
+import { redirectTarget, sendMagicLink } from "@/lib/magic-link";
+import { joinFromInvitation } from "@/lib/join-church";
+import { isForeignLogin, wasLinkedWithAddress } from "@/lib/linked-login";
+import { mailErrorFields } from "@/lib/mail";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
 import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/auth-lockout";
 import {
   decideSsoSignIn,
   isLocalPasswordLoginAllowed,
+  isOneMicrosoftTenant,
   ssoConfig,
   type SsoProfileClaims,
 } from "@/lib/sso";
@@ -96,6 +100,21 @@ const credentialsProvider = CredentialsProvider({
     },
 });
 
+/**
+ * Accepts a waiting invitation once a sign-in has succeeded. The signIn callback
+ * is too early: it also runs while a link is merely being asked for.
+ */
+async function acceptAtSignIn(user: any, account: any, profile?: any): Promise<void> {
+  if (!user.email || account.provider === "credentials") return;
+  if (account.provider === "microsoft-entra-id" && !isOneMicrosoftTenant()) return;
+  if (isForeignLogin(user, profile)) return;
+  try {
+    await joinFromInvitation(user.email);
+  } catch (error) {
+    logger.error(mailErrorFields(error), "Could not accept an invitation at sign-in");
+  }
+}
+
 export const authOptions = {
   adapter: PrismaAdapter(prisma) as any,
   trustHost: true,
@@ -154,6 +173,7 @@ export const authOptions = {
     error: "/auth/error",
   },
   callbacks: {
+    redirect: redirectTarget,
     async signIn(params: any) {
       const { user, email, account, profile } = params;
 
@@ -161,13 +181,18 @@ export const authOptions = {
       // already exists, by matching an address. Everything after that match
       // trusts the identity provider's word that the address belongs to
       // whoever is holding it, so refuse when it has not said so — before the
-      // invitation below could hand out a membership on that basis.
-      if (account?.provider === "auth0") {
+      // joining in the jwt callback could hand out a membership on that basis.
+      if (account?.provider === "auth0" || account?.provider === "google") {
         const decision = decideSsoSignIn(profile as SsoProfileClaims | undefined);
         if (!decision.ok) {
           logger.warn({ reason: decision.reason }, "Refused a single sign-on attempt");
           return false;
         }
+      }
+
+      if (isForeignLogin(user, profile) && !(await wasLinkedWithAddress(account, user.email))) {
+        logger.warn("Refused a provider login linked to an account with another address");
+        return false;
       }
 
       // Magic link lockout check
@@ -191,32 +216,6 @@ export const authOptions = {
           await recordLoginAttempt(user.email, true);
         }
 
-        // Atomically apply invited role for OAuth users
-        if (account?.provider && account.provider !== "credentials") {
-          await prisma.$transaction(async (tx) => {
-            const invitation = await tx.invitation.findFirst({
-              where: {
-                email: user.email.toLowerCase(),
-                usedAt: null,
-                expiresAt: { gt: new Date() },
-              },
-            });
-            if (invitation && dbUser) {
-              // The invitation carries the church, so accepting it creates the
-              // membership rather than overwriting a role on the login.
-              await tx.membership.upsert({
-                where: { userId_orgId: { userId: dbUser.id, orgId: invitation.orgId } },
-                create: { userId: dbUser.id, orgId: invitation.orgId, role: invitation.role },
-                update: { role: invitation.role },
-              });
-              await tx.invitation.update({
-                where: { id: invitation.id },
-                data: { usedAt: new Date() },
-              });
-            }
-          });
-        }
-
         // Require email verification for new users
         // Enforce email verification in production for credentials sign-in
         // OAuth providers (Google, Microsoft) verify email on their side
@@ -229,7 +228,11 @@ export const authOptions = {
 
       return true;
     },
-    async jwt({ token, user, account }: any) {
+    async jwt({ token, user, account, profile }: any) {
+      // First: joining can end the account's earlier sessions, and this one has
+      // to be made with what the account is afterwards.
+      if (user && account) await acceptAtSignIn(user, account, profile);
+
       if (user) {
         token.id = user.id;
         token.email = user.email;

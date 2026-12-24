@@ -4,10 +4,10 @@ import { prisma } from './prisma'
 import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { checkRateLimit } from './rate-limit'
-import { churchUrl } from './platform-domain'
+import { linkBase } from './platform-domain'
 import { escapeHtml } from './xss-protection'
 
-export type Delivery = 'sent' | 'not-set-up' | 'failed' | 'limited'
+export type Delivery = 'sent' | 'not-set-up' | 'failed' | 'limited' | 'no-address'
 
 interface Invite {
   orgId: string
@@ -59,7 +59,7 @@ async function churchFor(orgId: string) {
     select: { slug: true, name: true, settings: { select: { churchName: true } } },
   })
   const name = org?.settings?.churchName || (org?.name === UNNAMED_CHURCH ? null : org?.name)
-  return { name, base: churchUrl(org?.slug) }
+  return { name, base: linkBase(org?.slug) }
 }
 
 function compose(invite: Invite, inviter: string, church: string | null | undefined, link: string) {
@@ -85,7 +85,11 @@ function compose(invite: Invite, inviter: string, church: string | null | undefi
  */
 export async function deliverInvitation(invite: Invite, inviter: string, wait = 0) {
   const church = await churchFor(invite.orgId)
-  const inviteUrl = `${church.base}/auth/register?token=${invite.token}`
+  const inviteUrl = `${church.base ?? ''}/auth/register?token=${invite.token}`
+  if (!church.base) {
+    logger.error('No invitation was emailed: set NEXTAUTH_URL to the address people use for this site')
+    return { delivery: 'no-address' as Delivery, inviteUrl }
+  }
   if (!isEmailSetUp()) return { delivery: 'not-set-up' as Delivery, inviteUrl }
   if (wait) return { delivery: 'limited' as Delivery, inviteUrl }
 

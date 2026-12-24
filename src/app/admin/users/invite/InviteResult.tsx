@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 export interface InviteOutcome {
   email: string;
   inviteUrl: string;
-  delivery: "sent" | "not-set-up" | "failed" | "limited";
+  delivery: "sent" | "not-set-up" | "failed" | "limited" | "no-address";
 }
 
 function message({ delivery, email }: InviteOutcome): string {
@@ -14,6 +14,9 @@ function message({ delivery, email }: InviteOutcome): string {
   }
   if (delivery === "not-set-up") {
     return `Invitation ready, but not emailed to ${email}: email is not set up. Copy the link and send it yourself.`;
+  }
+  if (delivery === "no-address") {
+    return `Invitation ready, but not emailed to ${email}: this site's address is not set (NEXTAUTH_URL). Copy the link and send it yourself.`;
   }
   if (delivery === "limited") {
     return `Invitation ready, but not emailed to ${email}: too many invitation emails were sent just now. Any link emailed to them before no longer works. Copy this link and send it yourself, or use Send again later.`;
@@ -70,7 +73,8 @@ export default function InviteResult({ outcome }: { outcome: InviteOutcome | nul
       {outcome && (
         <div className={`space-y-2 break-words rounded-md p-4 ${tone}`}>
           <p className="text-sm">{message(outcome)}</p>
-          <InviteLink url={outcome.inviteUrl} />
+          {/* With no address configured the server sends a path: this page's own address completes it. */}
+          <InviteLink url={new URL(outcome.inviteUrl, window.location.origin).href} />
         </div>
       )}
     </div>

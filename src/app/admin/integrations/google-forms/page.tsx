@@ -5,6 +5,8 @@ import { requireRole } from "@/lib/auth";
 import { getSettings, updateSettings, generateWebhookSecret } from "@/lib/settings";
 import { prisma } from "@/lib/prisma";
 import CopyButton from "./CopyButton";
+import { currentOrg } from "@/lib/org-resolve";
+import { linkBase } from "@/lib/platform-domain";
 import { Link2, AlertTriangle, Settings, ClipboardList, ScrollText, Map, CheckCircle2 } from "lucide-react";
 
 async function toggleGoogleForms(formData: FormData) {
@@ -73,7 +75,8 @@ export default async function GoogleFormsIntegrationPage({
   });
   
   // Generate webhook URL
-  const webhookUrl = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/api/webhooks/google-forms`;
+  const webhookBase = linkBase((await currentOrg())?.slug);
+  const webhookUrl = `${webhookBase ?? ""}/api/webhooks/google-forms`;
   
   // Ensure there's a webhook secret (generate inline without revalidatePath)
   let webhookSecret = settings.googleFormsWebhookSecret;
@@ -319,6 +322,11 @@ function testWebhook() {
                   />
                   <CopyButton text={webhookUrl} label="Copy URL" />
                 </div>
+                {!webhookBase && (
+                  <p className="mt-1 text-sm text-red-800">
+                    This is only the path. Set NEXTAUTH_URL to your site&apos;s address, then reload.
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-gray-500">
                   Use this URL in your Google Apps Script
                 </p>

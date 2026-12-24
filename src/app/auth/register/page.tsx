@@ -4,6 +4,8 @@ import { getSettings } from "@/lib/settings";
 import { needsSetup } from "@/lib/setup";
 import { validateInvitation } from "@/lib/invitations";
 import RegisterForm from "./RegisterForm";
+import AcceptForm from "./AcceptForm";
+import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 import Link from "next/link";
 
 // Rendered per request: this page branches on needsSetup(), which reads the
@@ -28,7 +30,8 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
   const session = await getSession();
   const params = await searchParams;
 
-  if (session) {
+  // A session with no user is somebody signed in who does not belong to this church.
+  if (session?.user) {
     redirect("/dashboard");
   }
 
@@ -74,11 +77,52 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
           </div>
         )}
 
-        <RegisterForm
-          inviteToken={params.token}
-          invitedEmail={invitation?.email}
-          invitedRole={invitation?.role}
-        />
+        {/* Offered to every invitee: showing it only to people with an account would say who has one. */}
+        {invitation && (
+          <details className="rounded-md border border-[var(--st-border)] p-4">
+            <summary className="cursor-pointer text-sm font-medium text-[var(--st-fg)]">
+              I already have an account
+            </summary>
+            <div className="mt-3 space-y-3">
+              {isLocalPasswordLoginAllowed() ? (
+                <>
+                  <p className="text-sm text-[var(--st-muted)]">
+                    If your account has a password, enter it to join. If you do not know it, or
+                    you did not set it,{" "}
+                    <Link href="/auth/forgot-password" className="font-medium text-[var(--st-link)]">
+                      reset it
+                    </Link>{" "}
+                    first.
+                  </p>
+                  <AcceptForm token={invitation.token} />
+                </>
+              ) : null}
+              <p className="text-sm text-[var(--st-muted)]">
+                No password on your account?{" "}
+                <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
+                  Sign in
+                </Link>{" "}
+                with this email address to join.
+              </p>
+            </div>
+          </details>
+        )}
+
+        {isLocalPasswordLoginAllowed() ? (
+          <RegisterForm
+            inviteToken={params.token}
+            invitedEmail={invitation?.email}
+            invitedRole={invitation?.role}
+          />
+        ) : (
+          <p className="text-center text-sm text-[var(--st-fg)]">
+            Password accounts are turned off here.{" "}
+            <Link href="/auth/signin" className="font-medium text-[var(--st-link)] underline">
+              Sign in with your email address
+            </Link>{" "}
+            instead.
+          </p>
+        )}
 
         <p className="text-center text-sm text-[var(--st-muted)]">
           Already have an account?{" "}
