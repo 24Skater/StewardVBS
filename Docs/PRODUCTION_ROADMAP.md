@@ -87,7 +87,7 @@
   - `src/app/api/auth/register/route.ts` - Handle invitation tokens on registration
 - **Acceptance Criteria**:
   - [x] Admin can invite user by email with pre-assigned role
-  - [x] Invitation link generated with signup link (email sending is logged)
+  - [x] Invitation emailed with signup link, which the admin can also copy
   - [x] Invited user gets assigned role on first sign-in
   - [x] Pending invitations shown in admin panel
   - [x] Invitations expire after 7 days

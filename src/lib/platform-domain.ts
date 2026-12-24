@@ -59,6 +59,12 @@ export function tenantUrl(slug: string): string | null {
   return host ? `https://${host}` : null
 }
 
+/** Where to send people of a church: its own address when hosted, this install's otherwise. */
+export function churchUrl(slug: string | null | undefined): string {
+  const fallback = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+  return (slug && tenantUrl(slug)) || fallback.replace(/\/+$/, '')
+}
+
 /**
  * The church slug in a Host header, or null.
  *

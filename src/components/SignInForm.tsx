@@ -79,7 +79,12 @@ export default function SignInForm() {
         });
 
         if (result?.error) {
-          setError(result.error);
+          // "Configuration" is what Auth.js calls a link it could not send.
+          setError(
+            result.error === "Configuration"
+              ? "We could not email a sign-in link. Try again later, or sign in another way."
+              : result.error
+          );
           // Re-check lockout status after failed attempt
           if (email) {
             await checkLockoutStatus(email);

@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
 import crypto from 'crypto'
-import nodemailer from 'nodemailer'
+import { logger } from '@/lib/logger'
+import { mailErrorFields, sendMail } from '@/lib/mail'
+import { currentOrg } from '@/lib/org-resolve'
+import { churchUrl } from '@/lib/platform-domain'
 
 const schema = z.object({ email: z.string().email() })
 
@@ -40,20 +43,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     })
 
-    const baseUrl = process.env.NEXTAUTH_URL ?? 'http://localhost:3000'
-    const resetUrl = `${baseUrl}/auth/reset-password/${token}`
+    const resetUrl = `${churchUrl((await currentOrg())?.slug)}/auth/reset-password/${token}`
 
-    const transporter = nodemailer.createTransport({
-      host: process.env.EMAIL_SERVER_HOST,
-      port: Number(process.env.EMAIL_SERVER_PORT ?? 587),
-      auth: {
-        user: process.env.EMAIL_SERVER_USER,
-        pass: process.env.EMAIL_SERVER_PASSWORD,
-      },
-    })
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_FROM,
+    await sendMail({
       to: email,
       subject: 'Reset your Steward VBS password',
       text: `Click this link to reset your password (expires in 1 hour):\n\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
@@ -61,7 +53,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     })
 
     return NextResponse.json(SUCCESS_RESPONSE)
-  } catch {
+  } catch (error) {
+    // The answer never changes, so the log is where a failure shows up.
+    logger.error(mailErrorFields(error), 'Password reset failed')
     return NextResponse.json(SUCCESS_RESPONSE)
   }
 }

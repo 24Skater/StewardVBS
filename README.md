@@ -282,7 +282,21 @@ All configuration is via environment variables. Start from `.env.example`.
 | `NEXTAUTH_URL` | Full public URL of the app — `https://vbs.yourchurch.org` |
 | `NEXTAUTH_SECRET` | Randomly generated 32-byte base64 string |
 
-### Email — required for magic-link sign-in
+### Email — sign-in links, password resets and invitations
+
+VBS emails three things: magic sign-in links, password reset links and invitations to new users. Without a mail server everything else works:
+
+| Without email | What happens |
+|---------------|--------------|
+| Invitations | Created as usual. The page says nothing was emailed and gives you the link to send yourself. |
+| Password reset | Nothing is sent, and the log records the failure. |
+| Magic link | In development the link is written to the log. In production nothing is sent and the sign-in page says so, unless email and password sign-in is off and no other provider is set, in which case the link is logged so you are not locked out. |
+
+`smtp.example.com`, the host in `.env.example`, counts as no mail server.
+
+**Locked out because the mail server broke, with password sign-in off?** Clear `EMAIL_SERVER_HOST` and `EMAIL_SERVER` and restart. Ask for a sign-in link again and take it from the log. If Google, Microsoft or single sign-on is configured the link is not logged: sign in with that, or remove `ALLOW_LOCAL_PASSWORD_LOGIN=false` to use a password.
+
+One address is mailed at most 3 invitations in 10 minutes, and one church at most 50 an hour. Over that, invitations are still created and the page gives you the link.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -291,9 +305,9 @@ All configuration is via environment variables. Start from `.env.example`.
 | `EMAIL_SERVER_PORT` | `587` | SMTP port |
 | `EMAIL_SERVER_USER` | — | SMTP username |
 | `EMAIL_SERVER_PASSWORD` | — | SMTP password |
-| `EMAIL_SERVER_SECURE` | `false` | Set `true` for port 465 |
+| `EMAIL_SERVER_SECURE` | `false` | Set `true` for TLS from the start on a custom port. Port 465 does this by itself |
 
-> **Development note:** When email is not configured, magic links are logged to the console rather than sent. No SMTP needed to develop locally.
+Leave `EMAIL_SERVER_USER` empty for a relay that takes no sign-in. The connection must be encrypted (STARTTLS, or port 465) when there is a user name, and always for sign-in links, except to a relay on the same machine or private network. A public relay with no user name and no STARTTLS still carries password resets and invitations, but not sign-in links.
 
 ### OAuth — optional
 
