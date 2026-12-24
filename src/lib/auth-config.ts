@@ -13,6 +13,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
+import { sendMagicLink } from "@/lib/magic-link";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
 import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/auth-lockout";
 import {
@@ -142,62 +143,9 @@ export const authOptions = {
     ...(isLocalPasswordLoginAllowed() ? [credentialsProvider] : []),
     // Email Provider (Magic Links)
     EmailProvider({
-      server: process.env.EMAIL_SERVER || (process.env.EMAIL_SERVER_HOST ? {
-        host: process.env.EMAIL_SERVER_HOST,
-        port: Number(process.env.EMAIL_SERVER_PORT) || 587,
-        auth: {
-          user: process.env.EMAIL_SERVER_USER,
-          pass: process.env.EMAIL_SERVER_PASSWORD,
-        },
-        secure: process.env.EMAIL_SERVER_SECURE === "true",
-        requireTLS: process.env.EMAIL_SERVER_SECURE !== "true",
-      } : {
-        host: "localhost",
-        port: 587,
-        auth: { user: "dev", pass: "dev" },
-        secure: false,
-      }),
-      from: process.env.EMAIL_FROM || "noreply@example.com",
-      sendVerificationRequest: async ({ identifier, url, provider }) => {
-        // Dev-only: log link when no email server is configured
-        if (!process.env.EMAIL_SERVER_HOST) {
-          logger.info({ identifier, url }, "DEVELOPMENT MODE - Magic Link");
-          return;
-        }
-        // Production: send actual email
-        try {
-          const { host } = new URL(url);
-          const serverConfig = provider.server;
-          if (!serverConfig) {
-            throw new Error("Email server configuration is missing");
-          }
-
-          logger.info({ identifier, from: provider.from }, "Attempting to send magic link email");
-
-          const nodemailer = await import("nodemailer");
-          const transport = nodemailer.createTransport(serverConfig);
-
-          // Verify connection first
-          await transport.verify();
-          logger.info("SMTP connection verified");
-
-          const result = await transport.sendMail({
-            to: identifier,
-            from: provider.from,
-            subject: `Sign in to ${host}`,
-            text: `Sign in to ${host}\n\n${url}\n\n`,
-            html: `<p>Sign in to ${host}</p><p><a href="${url}">${url}</a></p>`,
-          });
-
-          logger.info({ identifier, messageId: result.messageId }, "Magic link email sent");
-        } catch (error: any) {
-          logger.error({ err: error.message, response: error.response }, "Failed to send magic link email");
-          // Log the magic link as fallback so user can still sign in
-          logger.info({ identifier, url }, "EMAIL SEND FAILED - Magic Link fallback");
-          // Don't throw - the verification token is still created, so the link will work
-          // This allows users to sign in even if email sending fails
-        }
-      },
+      // Required by the provider and never used: lib/magic-link.ts does the sending.
+      server: { host: "localhost" },
+      sendVerificationRequest: ({ identifier, url }) => sendMagicLink(identifier, url),
     }),
   ],
   pages: {
