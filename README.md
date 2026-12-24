@@ -150,7 +150,7 @@ Free, self-hosted, and built by someone who volunteers in ministry.
 
 ## Quick start
 
-**Requirements:** Node.js 20+, Docker
+**Requirements:** Node.js 20+ (Node 24 recommended; the Docker image uses 24), Docker
 
 ```bash
 git clone https://github.com/24Skater/StewardVBS
