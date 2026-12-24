@@ -3,7 +3,7 @@ import type { UserRole } from '@prisma/client'
 import { prisma } from './prisma'
 import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
-import { tenantUrl } from './platform-domain'
+import { churchUrl } from './platform-domain'
 import { escapeHtml } from './xss-protection'
 
 export type Delivery = 'sent' | 'not-set-up' | 'failed'
@@ -32,10 +32,7 @@ async function churchFor(orgId: string) {
     select: { slug: true, name: true, settings: { select: { churchName: true } } },
   })
   const name = org?.settings?.churchName || (org?.name === UNNAMED_CHURCH ? null : org?.name)
-  const base =
-    (org && tenantUrl(org.slug)) ||
-    (process.env.NEXTAUTH_URL || 'http://localhost:3000').replace(/\/+$/, '')
-  return { name, base }
+  return { name, base: churchUrl(org?.slug) }
 }
 
 function compose(invite: Invite, inviter: string, church: string | null | undefined, link: string) {

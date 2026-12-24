@@ -4,6 +4,8 @@ import { z } from 'zod'
 import crypto from 'crypto'
 import { logger } from '@/lib/logger'
 import { mailErrorFields, sendMail } from '@/lib/mail'
+import { currentOrg } from '@/lib/org-resolve'
+import { churchUrl } from '@/lib/platform-domain'
 
 const schema = z.object({ email: z.string().email() })
 
@@ -41,8 +43,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     })
 
-    const baseUrl = process.env.NEXTAUTH_URL ?? 'http://localhost:3000'
-    const resetUrl = `${baseUrl}/auth/reset-password/${token}`
+    const resetUrl = `${churchUrl((await currentOrg())?.slug)}/auth/reset-password/${token}`
 
     await sendMail({
       to: email,

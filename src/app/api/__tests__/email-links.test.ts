@@ -11,6 +11,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
+vi.mock('@/lib/org-resolve', () => ({ currentOrg: async () => ({ orgId: 'o1', slug: 'grace' }) }))
+
 import { POST as forgotPassword } from '@/app/api/auth/forgot-password/route'
 import { sendMagicLink } from '@/lib/magic-link'
 
@@ -45,6 +47,17 @@ describe('password reset', () => {
     await useServer('accept')
     await askForReset()
     expect(decodeMail(server!.messages[0])).toContain('/auth/reset-password/')
+  })
+
+  it.each([
+    ['example.test', 'https://grace-stewardvbs.app.example.test'],
+    ['', 'https://vbs.church.org'],
+  ])('links to the church\'s own address with PLATFORM_ROOT_DOMAIN "%s"', async (root, address) => {
+    vi.stubEnv('PLATFORM_ROOT_DOMAIN', root)
+    vi.stubEnv('NEXTAUTH_URL', 'https://vbs.church.org/')
+    await useServer('accept')
+    await askForReset()
+    expect(decodeMail(server!.messages[0])).toContain(`${address}/auth/reset-password/`)
   })
 
   it('answers the same when sending fails, and logs why without the address or link', async () => {
