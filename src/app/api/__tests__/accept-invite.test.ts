@@ -93,9 +93,11 @@ describe('accepting with an account that already exists', () => {
 
   it('compares a password even when there is none, so the timing tells nothing', async () => {
     const compare = vi.spyOn(bcrypt, 'compare')
+    // A real hash at the cost accounts use: anything else answers at once.
+    const hash = expect.stringMatching(/^\$2[aby]\$12\$.{53}$/)
     db.user.findUnique.mockResolvedValue(null)
     await accept({ token: 't', password: PASSWORD })
-    expect(compare).toHaveBeenCalledTimes(1)
+    expect(compare).toHaveBeenCalledWith(PASSWORD, hash)
     compare.mockRestore()
   })
 
@@ -141,15 +143,18 @@ describe('accepting by signing in', () => {
     expect(db.membership.upsert).not.toHaveBeenCalled()
   })
 
+  const session = (provider: string) =>
+    authOptions.callbacks.jwt({ token: { email: user.email }, user, account: { provider } })
+
   it('joins the church once it has', async () => {
     db.user.findUnique.mockResolvedValue({ ...USER, password: null })
-    await authOptions.events.signIn({ user, account })
+    await session('email')
     expect(db.membership.upsert).toHaveBeenCalledWith(JOINED)
     expect(db.invitation.findFirst.mock.calls[0][0].where.email).toBe(INVITATION.email)
   })
 
   it('leaves password sign-in alone', async () => {
-    await authOptions.events.signIn({ user, account: { provider: 'credentials' } })
+    await session('credentials')
     expect(db.membership.upsert).not.toHaveBeenCalled()
   })
 })

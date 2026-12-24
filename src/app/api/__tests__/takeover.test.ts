@@ -18,7 +18,11 @@ const { db, church, store } = vi.hoisted(() => {
         store.users.push(user)
         return user
       },
-      update: async ({ where }: any) => void store.users.find((row) => row.id === where.id).sessionVersion++,
+      update: async ({ where, data }: any) => {
+        const user = store.users.find((row) => row.id === where.id)
+        const { sessionVersion, ...rest } = data
+        Object.assign(user, rest, sessionVersion && { sessionVersion: user.sessionVersion + 1 })
+      },
     },
     membership: {
       findUnique: async ({ where }: any) =>
@@ -39,6 +43,8 @@ const { db, church, store } = vi.hoisted(() => {
       },
     },
     account: {
+      findUnique: async ({ where }: any) =>
+        store.accounts.find((row) => match(row, where.provider_providerAccountId)) ?? null,
       deleteMany: async ({ where }: any) => {
         const kept = store.accounts.filter((row) => !match(row, where))
         const count = store.accounts.length - kept.length
@@ -91,11 +97,18 @@ function inviteAtB() {
   })
 }
 
-/** What a sign-in link does once it has been followed. */
-async function followSignInLink() {
-  const user = store.users.find((row) => row.email === EMAIL)
-  await authOptions.events.signIn({ user, account: { provider: 'email' } })
+/** The session token Auth.js asks for once a sign-in has succeeded. */
+function completeSignIn(account: object, profile?: object, user = store.users.find((row) => row.email === EMAIL)) {
+  return authOptions.callbacks.jwt({ token: { email: user.email }, user: { ...user }, account, profile })
 }
+const followSignInLink = () => completeSignIn({ type: 'email', provider: 'email' })
+
+/** Whether a session made earlier would still be accepted: the session callback's own rule. */
+const stillSignedIn = async (token: object) =>
+  (await authOptions.callbacks.session({ session: { user: {} }, token })).user !== null
+
+/** A provider's ID token as stored when the login was linked. Only the payload is read. */
+const idToken = (claims: object) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`
 
 const rolesAtB = () => store.memberships.filter((row) => row.orgId === 'org-b').map((row) => row.role)
 
@@ -155,11 +168,18 @@ describe('joining by signing in', () => {
     expect(rolesAtB()).toEqual([])
   })
 
-  it('joins an account with a password when passwords are turned off', async () => {
+  it('with passwords off, ends the old password and the sessions made with it', async () => {
     vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
     store.users[0].password = 'left over'
-    await followSignInLink()
+    store.memberships.push({ userId: 'u1', orgId: 'org-a', role: 'VIEWER' })
+    const theirs = { id: 'u1', sessionVersion: 1 }
+
+    const mine = await followSignInLink()
+
     expect(rolesAtB()).toEqual(['ADMIN'])
+    expect(store.users[0].password).toBeNull()
+    await expect(stillSignedIn(theirs)).resolves.toBe(false)
+    await expect(stillSignedIn(mine)).resolves.toBe(true)
   })
 
   it.each([
@@ -170,21 +190,20 @@ describe('joining by signing in', () => {
   ])('through Microsoft, with tenant "%s", joins %j', async (tenant, roles) => {
     vi.stubEnv('AZURE_AD_TENANT_ID', tenant)
     store.accounts.push({ userId: 'u1', provider: 'microsoft-entra-id' })
-    const account = { provider: 'microsoft-entra-id' }
-    await authOptions.events.signIn({ user: store.users[0], account, profile: { email: EMAIL } })
+    await completeSignIn({ provider: 'microsoft-entra-id' }, { email: EMAIL })
     expect(rolesAtB()).toEqual(roles)
     expect(store.accounts).toHaveLength(1)
   })
 
   it('does not join for a login whose own address is somebody else’s', async () => {
-    const account = { provider: 'google' }
-    await authOptions.events.signIn({ user: store.users[0], account, profile: { email: 'x@evil.test' } })
+    const token = await completeSignIn({ provider: 'google' }, { email: 'x@evil.test' })
     expect(rolesAtB()).toEqual([])
+    expect(token.id).toBe('u1')
   })
 
   it('does not break the sign-in when joining fails', async () => {
     const broken = vi.spyOn(db, '$transaction').mockRejectedValueOnce(new Error('down'))
-    await expect(followSignInLink()).resolves.toBeUndefined()
+    await expect(followSignInLink()).resolves.toMatchObject({ id: 'u1' })
     expect(broken).toHaveBeenCalled()
     broken.mockRestore()
   })
@@ -204,9 +223,37 @@ describe('a sign-in from a provider', () => {
     await expect(attempt(provider, { email_verified: true })).resolves.toBe(true)
   })
 
-  it('is refused when it is linked to an account with another address', async () => {
-    await expect(attempt('google', { email_verified: true, email: 'x@evil.test' })).resolves.toBe(false)
+  it('may spell the address in other letter case', async () => {
     await expect(attempt('google', { email_verified: true, email: 'Pastor@B.test' })).resolves.toBe(true)
+  })
+
+  describe.each(['google', 'auth0', 'microsoft-entra-id'])('whose address at %s is now another', (provider) => {
+    const changed = () =>
+      authOptions.callbacks.signIn({
+        user: { id: 'u1', email: EMAIL },
+        account: { provider, providerAccountId: 'sub-1' },
+        profile: { email: 'renamed@elsewhere.test', email_verified: true },
+      })
+    const linked = (id_token: string | null) =>
+      store.accounts.push({ provider, providerAccountId: 'sub-1', id_token })
+
+    it('gets in when the login was linked with the account’s own address', async () => {
+      linked(idToken({ email: 'Pastor@B.test' }))
+      await expect(changed()).resolves.toBe(true)
+    })
+
+    it.each([
+      ['with a stranger’s address', idToken({ email: 'renamed@elsewhere.test' })],
+      ['with no ID token', null],
+      ['with a token that cannot be read', 'not-a-token'],
+    ])('is refused when the login was linked %s', async (_name, stored) => {
+      linked(stored)
+      await expect(changed()).resolves.toBe(false)
+    })
+
+    it('is refused when there is no linked login', async () => {
+      await expect(changed()).resolves.toBe(false)
+    })
   })
 })
 
@@ -238,5 +285,30 @@ describe('the church a request names itself', () => {
 
     vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
     expect(forwardedSlug({ ...sent, host: 'localhost' })).toBeNull()
+  })
+})
+
+describe('old session pieces on a provider callback', () => {
+  const expired = (path: string) => {
+    const cookie = 'authjs.session-token.0=a; __Secure-authjs.session-token.1=b; authjs.session-token=c; x.0=d'
+    return middleware(new NextRequest(`http://localhost${path}`, { headers: { cookie } })).headers.getSetCookie()
+  }
+
+  it('are expired, and nothing else is', () => {
+    expect(expired('/api/auth/callback/email')).toEqual([
+      'authjs.session-token.0=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax',
+      '__Secure-authjs.session-token.1=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure',
+    ])
+    expect(expired('/api/auth/session')).toEqual([])
+  })
+})
+
+describe('with passwords turned off', () => {
+  it('registers nobody', async () => {
+    vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
+    const response = await register(post({ email: EMAIL, password: PASSWORD }))
+
+    expect(response.status).toBe(403)
+    expect(store.users).toEqual([])
   })
 })

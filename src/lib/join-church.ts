@@ -8,7 +8,11 @@ import { isLocalPasswordLoginAllowed, isOneMicrosoftTenant } from './sso'
  * A membership that already exists keeps its role. False when the invitation
  * has been used in the meantime.
  */
-export async function joinChurch(userId: string, invitation: Pick<Invitation, 'id' | 'orgId' | 'role'>) {
+export async function joinChurch(
+  userId: string,
+  invitation: Pick<Invitation, 'id' | 'orgId' | 'role'>,
+  { endPassword = false } = {},
+) {
   const { id, orgId, role } = invitation
   return prisma.$transaction(async (tx) => {
     const claimed = await tx.invitation.updateMany({
@@ -23,11 +27,14 @@ export async function joinChurch(userId: string, invitation: Pick<Invitation, 'i
     })
     // Somebody else may have made this account with a Microsoft login carrying
     // this address. It must not open the church, nor may a session made with it.
-    if (!isOneMicrosoftTenant()) {
-      const removed = await tx.account.deleteMany({ where: { userId, provider: 'microsoft-entra-id' } })
-      if (removed.count) {
-        await tx.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } })
-      }
+    const removed = isOneMicrosoftTenant()
+      ? 0
+      : (await tx.account.deleteMany({ where: { userId, provider: 'microsoft-entra-id' } })).count
+    if (removed || endPassword) {
+      await tx.user.update({
+        where: { id: userId },
+        data: { sessionVersion: { increment: 1 }, ...(endPassword && { password: null }) },
+      })
     }
     return true
   })
@@ -50,5 +57,7 @@ export async function joinFromInvitation(email: string) {
     select: { id: true, password: true },
   })
   if (!user || (user.password && isLocalPasswordLoginAllowed())) return
-  await joinChurch(user.id, invitation)
+  // A password still here means passwords are off. Whoever set it never proved
+  // the address, so neither it nor its sessions may open this church.
+  await joinChurch(user.id, invitation, { endPassword: Boolean(user.password) })
 }

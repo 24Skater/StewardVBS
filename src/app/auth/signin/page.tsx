@@ -6,6 +6,8 @@ import { getSettings } from "@/lib/settings";
 import { needsSetup } from "@/lib/setup";
 import SignInForm from "@/components/SignInForm";
 import SsoButton from "@/components/SsoButton";
+import { isEmailSetUp } from "@/lib/mail";
+import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 import { ArrowLeft } from "lucide-react";
 
 // Rendered per request: this page branches on needsSetup(), which reads the
@@ -16,10 +18,19 @@ import { ArrowLeft } from "lucide-react";
 // /setup and / already do this; these two were missed.
 export const dynamic = "force-dynamic";
 
+/** For a provider button that is not connected to the account: only the ways this install has. */
+function otherWayIn(): string {
+  const ways = [
+    (process.env.EMAIL_SERVER || isEmailSetUp()) && "an emailed link",
+    isLocalPasswordLoginAllowed() && "your password",
+  ].filter(Boolean);
+  return ways.length ? `Use ${ways.join(" or ")} instead.` : "Ask your administrator how to sign in.";
+}
+
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ setup?: string }>;
+  searchParams: Promise<{ setup?: string; error?: string }>;
 }) {
   // Redirect to setup if no admin exists
   const setupRequired = await needsSetup();
@@ -56,6 +67,12 @@ export default async function SignInPage({
               </div>
             </div>
           </div>
+        )}
+
+        {resolvedParams.error === "OAuthAccountNotLinked" && (
+          <p role="alert" className="rounded-md bg-red-50 p-4 text-sm text-red-800">
+            That sign-in button is not connected to your account. {otherWayIn()}
+          </p>
         )}
 
         {/* Logo and Branding */}

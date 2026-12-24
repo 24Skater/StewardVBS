@@ -9,7 +9,11 @@ const { session, students, redirect } = vi.hoisted(() => ({
   }),
 }))
 
-vi.mock('next/navigation', () => ({ redirect }))
+vi.mock('next/navigation', () => ({
+  redirect,
+  useRouter: () => ({}),
+  useSearchParams: () => new URLSearchParams(),
+}))
 vi.mock('@/lib/auth', () => ({
   getSession: session,
   requireAuth: async () => {
@@ -77,3 +81,35 @@ describe('recently enrolled children', () => {
     expect(page).not.toContain('/students/s1')
   })
 })
+
+describe('a provider button that is not connected to the account', () => {
+  const page = async () => {
+    session.mockResolvedValue(null)
+    const searchParams = Promise.resolve({ error: 'OAuthAccountNotLinked' })
+    return renderToStaticMarkup(await SignInPage({ searchParams }))
+  }
+
+  it.each([
+    ['', 'smtp.church.test', 'Use an emailed link or your password instead.'],
+    ['', '', 'Use your password instead.'],
+    ['false', 'smtp.church.test', 'Use an emailed link instead.'],
+    ['false', '', 'Ask your administrator how to sign in.'],
+  ])('says what this install offers (passwords "%s", mail "%s")', async (passwords, host, text) => {
+    vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', passwords)
+    vi.stubEnv('EMAIL_SERVER_HOST', host)
+    vi.stubEnv('EMAIL_SERVER', '')
+    expect(await page()).toContain(text)
+  })
+})
+
+describe('registering with passwords turned off', () => {
+  it('offers no password form, and says how to get in', async () => {
+    vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
+    session.mockResolvedValue(null)
+    const page = renderToStaticMarkup(await RegisterPage({ searchParams: Promise.resolve({}) }))
+
+    expect(page).not.toContain('type="password"')
+    expect(page).toContain('Sign in with your email address')
+  })
+})
+

@@ -108,11 +108,21 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
           </details>
         )}
 
-        <RegisterForm
-          inviteToken={params.token}
-          invitedEmail={invitation?.email}
-          invitedRole={invitation?.role}
-        />
+        {isLocalPasswordLoginAllowed() ? (
+          <RegisterForm
+            inviteToken={params.token}
+            invitedEmail={invitation?.email}
+            invitedRole={invitation?.role}
+          />
+        ) : (
+          <p className="text-center text-sm text-[var(--st-fg)]">
+            Password accounts are turned off here.{" "}
+            <Link href="/auth/signin" className="font-medium text-[var(--st-link)] underline">
+              Sign in with your email address
+            </Link>{" "}
+            instead.
+          </p>
+        )}
 
         <p className="text-center text-sm text-[var(--st-muted)]">
           Already have an account?{" "}

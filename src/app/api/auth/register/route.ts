@@ -8,6 +8,7 @@ import { BCRYPT_ROUNDS } from "@/lib/constants";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { currentOrgId } from "@/lib/org-resolve";
+import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 
 const REGISTER_WINDOW_MS = 15 * 60 * 1000;
 const REGISTER_MAX_REQUESTS = 10;
@@ -26,6 +27,13 @@ const registerSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    if (!isLocalPasswordLoginAllowed()) {
+      return NextResponse.json(
+        { error: "Password accounts are turned off here. Sign in with your email address instead." },
+        { status: 403 }
+      );
+    }
+
     const identifier = `register:${getClientIdentifier(req)}`;
     const rateLimit = await checkRateLimit(identifier, {
       windowMs: REGISTER_WINDOW_MS,

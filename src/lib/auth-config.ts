@@ -15,6 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
 import { redirectTarget, sendMagicLink } from "@/lib/magic-link";
 import { joinFromInvitation } from "@/lib/join-church";
+import { isForeignLogin, wasLinkedWithAddress } from "@/lib/linked-login";
 import { mailErrorFields } from "@/lib/mail";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
 import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/auth-lockout";
@@ -99,11 +100,19 @@ const credentialsProvider = CredentialsProvider({
     },
 });
 
-/** A provider login whose own address is not the account's was attached by somebody else. */
-function isForeignLogin(user: { email?: string | null }, profile?: { email?: string | null }) {
-  return Boolean(
-    profile?.email && user.email && profile.email.toLowerCase() !== user.email.toLowerCase(),
-  );
+/**
+ * Accepts a waiting invitation once a sign-in has succeeded. The signIn callback
+ * is too early: it also runs while a link is merely being asked for.
+ */
+async function acceptAtSignIn(user: any, account: any, profile?: any): Promise<void> {
+  if (!user.email || account.provider === "credentials") return;
+  if (account.provider === "microsoft-entra-id" && !isOneMicrosoftTenant()) return;
+  if (isForeignLogin(user, profile)) return;
+  try {
+    await joinFromInvitation(user.email);
+  } catch (error) {
+    logger.error(mailErrorFields(error), "Could not accept an invitation at sign-in");
+  }
 }
 
 export const authOptions = {
@@ -163,20 +172,6 @@ export const authOptions = {
     verifyRequest: "/auth/verify",
     error: "/auth/error",
   },
-  events: {
-    // Only here has the sign-in succeeded. The callback below also runs while a
-    // link is merely being asked for, which proves nothing about who asked.
-    async signIn({ user, account, profile }: any) {
-      if (!user?.email || account?.provider === "credentials") return;
-      if (account?.provider === "microsoft-entra-id" && !isOneMicrosoftTenant()) return;
-      if (isForeignLogin(user, profile)) return;
-      try {
-        await joinFromInvitation(user.email);
-      } catch (error) {
-        logger.error(mailErrorFields(error), "Could not accept an invitation at sign-in");
-      }
-    },
-  },
   callbacks: {
     redirect: redirectTarget,
     async signIn(params: any) {
@@ -186,7 +181,7 @@ export const authOptions = {
       // already exists, by matching an address. Everything after that match
       // trusts the identity provider's word that the address belongs to
       // whoever is holding it, so refuse when it has not said so — before the
-      // sign-in event below could hand out a membership on that basis.
+      // joining in the jwt callback could hand out a membership on that basis.
       if (account?.provider === "auth0" || account?.provider === "google") {
         const decision = decideSsoSignIn(profile as SsoProfileClaims | undefined);
         if (!decision.ok) {
@@ -195,7 +190,7 @@ export const authOptions = {
         }
       }
 
-      if (isForeignLogin(user, profile)) {
+      if (isForeignLogin(user, profile) && !(await wasLinkedWithAddress(account, user.email))) {
         logger.warn("Refused a provider login linked to an account with another address");
         return false;
       }
@@ -233,7 +228,11 @@ export const authOptions = {
 
       return true;
     },
-    async jwt({ token, user, account }: any) {
+    async jwt({ token, user, account, profile }: any) {
+      // First: joining can end the account's earlier sessions, and this one has
+      // to be made with what the account is afterwards.
+      if (user && account) await acceptAtSignIn(user, account, profile);
+
       if (user) {
         token.id = user.id;
         token.email = user.email;

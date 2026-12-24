@@ -38,3 +38,11 @@ describe('the sign-in redirect', () => {
     expect(target.searchParams.get('callbackUrl')).toBe('/dashboard/x?y=1&z=%2F%2Fevil.test')
   })
 })
+
+describe('a session too large for one cookie', () => {
+  it.each(['authjs.session-token.0', '__Secure-authjs.session-token.1'])('is a session: %s', (name) => {
+    const request = new NextRequest('http://localhost/dashboard', { headers: { cookie: `${name}=a` } })
+    expect(middleware(request).headers.get('location')).toBeNull()
+  })
+})
+
