@@ -274,7 +274,7 @@ Use `pm2` or a `systemd` unit to keep the process running across reboots.
 
 All configuration is via environment variables. Start from `.env.example`.
 
-**Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it.
+**Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it. With Microsoft sign-in, also set `AZURE_AD_TENANT_ID` to your organisation: without one, Microsoft sign-in does not accept invitations.
 
 ### Required
 
