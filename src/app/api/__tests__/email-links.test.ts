@@ -322,16 +322,23 @@ describe('asking for a reset', () => {
     expect(later).toHaveLength(1)
   })
 
-  it.each([
-    ['address', 'reset-mail:ada@example.org'],
-    ['client', 'reset-client:10.1.1.1'],
-  ])('is limited per %s, whether or not the account exists', async (_name, key) => {
-    limit.mockImplementation(async (asked: string) => ({ success: asked !== key }))
-    const response = await askForReset({}, 'Ada@Example.org')
+  it('is limited per client, whether or not the account exists', async () => {
+    limit.mockImplementation(async (asked: string) => ({ success: asked !== 'reset-client:10.1.1.1' }))
+    const response = await askForReset()
 
     expect(response.status).toBe(429)
     expect(prisma.user.findUnique).not.toHaveBeenCalled()
-    expect(later).toHaveLength(0)
+  })
+
+  it('over the limit for one address, answers as usual, sends nothing and leaves earlier links', async () => {
+    limit.mockImplementation(async (asked: string) => ({ success: asked !== 'reset-mail:ada@example.org' }))
+    const response = await askForReset({}, 'Ada@Example.org')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual(await (await askForReset({}, 'nobody@example.org')).json())
+    // Once for the other address; never for the limited one.
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'nobody@example.org' } })
   })
 
   it('still works when the limiter has no Redis', async () => {

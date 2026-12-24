@@ -28,7 +28,8 @@ export default async function SignInPage({
   }
 
   const session = await getSession();
-  if (session) {
+  // A session with no user is somebody signed in who does not belong to this church.
+  if (session?.user) {
     redirect("/dashboard");
   }
 

@@ -57,10 +57,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const email = parsed.data.email.toLowerCase()
-    const allowed =
-      (await withinLimit(`reset-client:${getClientIdentifier(request)}`, PER_CLIENT)) &&
-      (await withinLimit(`reset-mail:${email}`, PER_ADDRESS))
-    if (!allowed) {
+    if (!(await withinLimit(`reset-client:${getClientIdentifier(request)}`, PER_CLIENT))) {
       return NextResponse.json({ error: TOO_MANY }, { status: 429 })
     }
 
@@ -70,8 +67,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: NO_ADDRESS }, { status: 503 })
     }
 
+    // Over the limit for one address answers the same and leaves the earlier links working: a
+    // stranger asking again and again must not be able to tell, or to cancel somebody's link.
     // After the answer, so its timing says nothing about whether the account exists.
-    after(() => sendResetLink(email, base))
+    if (await withinLimit(`reset-mail:${email}`, PER_ADDRESS)) after(() => sendResetLink(email, base))
     return NextResponse.json(SUCCESS_RESPONSE)
   } catch (error) {
     logger.error(mailErrorFields(error), 'Password reset failed')

@@ -30,7 +30,8 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
   const session = await getSession();
   const params = await searchParams;
 
-  if (session) {
+  // A session with no user is somebody signed in who does not belong to this church.
+  if (session?.user) {
     redirect("/dashboard");
   }
 
