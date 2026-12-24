@@ -2,6 +2,8 @@ import 'server-only'
 import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { isLocalPasswordLoginAllowed, ssoConfig } from './sso'
+import { currentOrg } from './org-resolve'
+import { churchUrl, linkBase } from './platform-domain'
 
 /** Whether somebody can get in without this link: the providers auth-config.ts registers. */
 function hasOtherWayIn(): boolean {
@@ -22,12 +24,33 @@ async function fail(message: string): Promise<never> {
   throw new Error(message)
 }
 
+/** Auth.js builds the link on the main address, or on the request's own with none set. */
+function moveTo(base: string, url: string): string {
+  const link = new URL(url)
+  const { origin } = new URL(base)
+  const back = link.searchParams.get('callbackUrl')
+  if (back?.startsWith(`${link.origin}/`)) {
+    link.searchParams.set('callbackUrl', origin + back.slice(link.origin.length))
+  }
+  return origin + link.href.slice(link.origin.length)
+}
+
+/** Where Auth.js may send somebody: the main address or this church's own. */
+export async function redirectTarget({ url, baseUrl }: { url: string; baseUrl: string }): Promise<string> {
+  if (url.startsWith('/')) return `${baseUrl}${url}`
+  const church = churchUrl((await currentOrg())?.slug)
+  const allowed = [baseUrl, church].flatMap((address) => (address ? [new URL(address).origin] : []))
+  return URL.canParse(url) && allowed.includes(new URL(url).origin) ? url : baseUrl
+}
+
 /**
  * Emails a sign-in link. With no mail server the link goes to the log in
  * development, and in production only when the log is the sole way in.
  * Throws when nothing was delivered, so nobody is told to check their email.
  */
-export async function sendMagicLink(identifier: string, url: string): Promise<void> {
+export async function sendMagicLink(identifier: string, authUrl: string): Promise<void> {
+  const base = linkBase((await currentOrg())?.slug)
+  const url = base ? moveTo(base, authUrl) : authUrl
   if (!process.env.EMAIL_SERVER && !isEmailSetUp()) {
     if (process.env.NODE_ENV !== 'production' || !hasOtherWayIn()) {
       logger.info({ identifier, url }, 'DEVELOPMENT MODE - Magic Link')
@@ -35,6 +58,11 @@ export async function sendMagicLink(identifier: string, url: string): Promise<vo
     }
     logger.warn('No sign-in link was sent: email is not set up (EMAIL_SERVER_HOST)')
     return fail('Email is not set up')
+  }
+
+  if (!base) {
+    logger.error('No sign-in link was sent: set NEXTAUTH_URL to the address people use for this site')
+    return fail('No site address is configured')
   }
 
   const { host } = new URL(url)

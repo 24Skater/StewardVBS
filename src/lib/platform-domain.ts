@@ -60,9 +60,18 @@ export function tenantUrl(slug: string): string | null {
 }
 
 /** Where to send people of a church: its own address when hosted, this install's otherwise. */
-export function churchUrl(slug: string | null | undefined): string {
-  const fallback = process.env.NEXTAUTH_URL || 'http://localhost:3000'
-  return (slug && tenantUrl(slug)) || fallback.replace(/\/+$/, '')
+export function churchUrl(slug: string | null | undefined): string | null {
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  const configured = process.env.AUTH_URL || process.env.NEXTAUTH_URL || (vercel ? `https://${vercel}` : null)
+  return (slug && tenantUrl(slug)) || configured?.replace(/\/+$/, '') || null
+}
+
+/**
+ * The address to start a link with, or null when nothing safe can be sent: in
+ * production the request's own address is the visitor's to choose.
+ */
+export function linkBase(slug: string | null | undefined): string | null {
+  return churchUrl(slug) ?? (process.env.NODE_ENV === 'production' ? null : 'http://localhost:3000')
 }
 
 /**

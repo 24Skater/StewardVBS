@@ -4,6 +4,8 @@ import { getSettings } from "@/lib/settings";
 import { needsSetup } from "@/lib/setup";
 import { validateInvitation } from "@/lib/invitations";
 import RegisterForm from "./RegisterForm";
+import AcceptForm from "./AcceptForm";
+import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 import Link from "next/link";
 
 // Rendered per request: this page branches on needsSetup(), which reads the
@@ -72,6 +74,25 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
               to join as <strong>{invitation.role}</strong>.
             </p>
           </div>
+        )}
+
+        {/* Offered to every invitee: showing it only to people with an account would say who has one. */}
+        {invitation && (
+          <details className="rounded-md border border-[var(--st-border)] p-4">
+            <summary className="cursor-pointer text-sm font-medium text-[var(--st-fg)]">
+              I already have an account
+            </summary>
+            <div className="mt-3 space-y-3">
+              {isLocalPasswordLoginAllowed() && <AcceptForm token={invitation.token} />}
+              <p className="text-sm text-[var(--st-muted)]">
+                You can also{" "}
+                <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
+                  sign in another way
+                </Link>{" "}
+                with this email address to join.
+              </p>
+            </div>
+          </details>
         )}
 
         <RegisterForm

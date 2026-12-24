@@ -13,7 +13,8 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
-import { sendMagicLink } from "@/lib/magic-link";
+import { redirectTarget, sendMagicLink } from "@/lib/magic-link";
+import { joinFromInvitation } from "@/lib/join-church";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
 import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/auth-lockout";
 import {
@@ -153,7 +154,20 @@ export const authOptions = {
     verifyRequest: "/auth/verify",
     error: "/auth/error",
   },
+  events: {
+    // Only here has the sign-in succeeded. The callback below also runs while a
+    // link is merely being asked for, which proves nothing about who asked.
+    async signIn({ user, account }: any) {
+      if (!user?.email || account?.provider === "credentials") return;
+      try {
+        await joinFromInvitation(user.email);
+      } catch (error) {
+        logger.error({ err: error }, "Could not accept an invitation at sign-in");
+      }
+    },
+  },
   callbacks: {
+    redirect: redirectTarget,
     async signIn(params: any) {
       const { user, email, account, profile } = params;
 
@@ -161,7 +175,7 @@ export const authOptions = {
       // already exists, by matching an address. Everything after that match
       // trusts the identity provider's word that the address belongs to
       // whoever is holding it, so refuse when it has not said so — before the
-      // invitation below could hand out a membership on that basis.
+      // sign-in event below could hand out a membership on that basis.
       if (account?.provider === "auth0") {
         const decision = decideSsoSignIn(profile as SsoProfileClaims | undefined);
         if (!decision.ok) {
@@ -189,32 +203,6 @@ export const authOptions = {
 
         if (dbUser?.emailVerified) {
           await recordLoginAttempt(user.email, true);
-        }
-
-        // Atomically apply invited role for OAuth users
-        if (account?.provider && account.provider !== "credentials") {
-          await prisma.$transaction(async (tx) => {
-            const invitation = await tx.invitation.findFirst({
-              where: {
-                email: user.email.toLowerCase(),
-                usedAt: null,
-                expiresAt: { gt: new Date() },
-              },
-            });
-            if (invitation && dbUser) {
-              // The invitation carries the church, so accepting it creates the
-              // membership rather than overwriting a role on the login.
-              await tx.membership.upsert({
-                where: { userId_orgId: { userId: dbUser.id, orgId: invitation.orgId } },
-                create: { userId: dbUser.id, orgId: invitation.orgId, role: invitation.role },
-                update: { role: invitation.role },
-              });
-              await tx.invitation.update({
-                where: { id: invitation.id },
-                data: { usedAt: new Date() },
-              });
-            }
-          });
         }
 
         // Require email verification for new users

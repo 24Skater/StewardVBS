@@ -5,16 +5,23 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-    await fetch('/api/auth/forgot-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    })
-    setSubmitted(true)
+    setError('')
+    try {
+      const response = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      if (response.ok) setSubmitted(true)
+      else setError((await response.json()).error)
+    } catch {
+      setError('We could not reach the server. Try again.')
+    }
     setLoading(false)
   }
 
@@ -50,6 +57,11 @@ export default function ForgotPasswordPage() {
               autoComplete="email"
             />
           </div>
+          {error && (
+            <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+              {error}
+            </p>
+          )}
           <button
             type="submit"
             disabled={loading}

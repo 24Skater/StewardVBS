@@ -31,7 +31,8 @@ export function middleware(request: NextRequest): NextResponse {
       request.cookies.get('__Secure-authjs.session-token')
     if (!sessionToken) {
       const signinUrl = new URL('/auth/signin', request.url)
-      signinUrl.searchParams.set('callbackUrl', request.url)
+      // A path, not request.url: behind a proxy that names the address the server listens on.
+    signinUrl.searchParams.set('callbackUrl', request.nextUrl.pathname + request.nextUrl.search)
       return NextResponse.redirect(signinUrl)
     }
   }

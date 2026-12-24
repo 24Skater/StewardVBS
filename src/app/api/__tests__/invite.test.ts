@@ -6,7 +6,8 @@ import { applyOrgScope } from '@/lib/tenancy'
  * Two churches in one in-memory database, behind the real tenancy guard: the
  * fake applies `applyOrgScope` exactly as lib/prisma.ts does.
  */
-const { state, limit, requireRole, log } = vi.hoisted(() => ({
+const { state, limit, requireRole, log, account } = vi.hoisted(() => ({
+  account: { findUnique: vi.fn(), member: vi.fn() },
   state: { orgId: 'org-a', rows: [] as any[] },
   limit: vi.fn(),
   requireRole: vi.fn(),
@@ -42,7 +43,7 @@ vi.mock('@/lib/prisma', () => {
 
   return {
     prisma: {
-      user: { findUnique: vi.fn().mockResolvedValue(null) },
+      user: { findUnique: account.findUnique },
       org: { findUnique: async ({ where }: any) => ORGS[where.id] },
       invitation: {
         create: async (a: any) =>
@@ -64,6 +65,7 @@ vi.mock('@/lib/prisma', () => {
 })
 vi.mock('@/lib/org-resolve', () => ({ requireOrgId: async () => state.orgId }))
 vi.mock('@/lib/auth', () => ({ requireRole }))
+vi.mock('@/lib/membership', () => ({ isMemberOfCurrentOrg: account.member }))
 vi.mock('@/lib/logger', () => ({ logger: log }))
 vi.mock('@/lib/audit-log', () => ({ auditLog: vi.fn() }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: limit }))
@@ -103,6 +105,8 @@ beforeEach(() => {
   state.orgId = 'org-a'
   state.rows = []
   limit.mockReset().mockImplementation(countingLimiter())
+  account.findUnique.mockReset().mockResolvedValue(null)
+  account.member.mockReset().mockResolvedValue(false)
   Object.values(log).forEach((fn) => fn.mockClear())
   requireRole.mockReset().mockImplementation(async () => {
     const id = state.orgId === 'org-a' ? 'admin-a' : 'admin-b'
@@ -269,6 +273,64 @@ describe('who may send', () => {
     expect(await response.text()).not.toContain('token=')
     expect(server!.messages).toHaveLength(0)
     expect(JSON.stringify(state.rows)).toBe(before)
+  })
+})
+
+describe('somebody who already has an account', () => {
+  const answer = async () => {
+    const response = await POST(json({ email: EMAIL, role: 'ADMIN' }))
+    const body = await response.json()
+    const { id, inviteUrl, expiresAt, ...invitation } = body.invitation ?? {}
+    return { status: response.status, ...body, invitation }
+  }
+
+  it('at another church is invited, and the answer is the same as for anybody', async () => {
+    const stranger = await answer()
+    state.rows = []
+    account.findUnique.mockResolvedValue({ id: 'u9', email: EMAIL })
+
+    expect(await answer()).toEqual(stranger)
+    expect(state.rows).toHaveLength(1)
+  })
+
+  it('at this church is not invited again', async () => {
+    account.findUnique.mockResolvedValue({ id: 'u9', email: EMAIL })
+    account.member.mockResolvedValue(true)
+
+    const response = await POST(json({ email: EMAIL, role: 'ADMIN' }))
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain('already')
+    expect(state.rows).toHaveLength(0)
+  })
+})
+
+describe('a caller who may not', () => {
+  it.each([
+    ['POST', 401, () => POST(json({ email: EMAIL, role: 'STAFF' }))],
+    ['POST', 403, () => POST(json({ email: EMAIL, role: 'STAFF' }))],
+    ['GET', 403, () => GET()],
+    ['DELETE', 403, () => DELETE(new Request('http://localhost/x?id=1', { method: 'DELETE' }))],
+    ['resend', 401, () => RESEND(json({ id: '1' }))],
+  ] as const)('%s answers %i', async (_name, status, call) => {
+    const { UnauthorizedError, ForbiddenError } = await import('@/lib/errors')
+    requireRole.mockRejectedValue(status === 401 ? new UnauthorizedError() : new ForbiddenError())
+    expect((await call()).status).toBe(status)
+  })
+})
+
+describe('with no address configured, in production', () => {
+  it('emails nothing and gives the administrator a path to copy', async () => {
+    await useServer('accept')
+    vi.stubEnv('NEXTAUTH_URL', '')
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', '')
+    vi.stubEnv('NODE_ENV', 'production')
+
+    const body = await invite()
+
+    expect(body).toMatchObject({ success: true, delivery: 'no-address' })
+    expect(body.invitation.inviteUrl).toBe(`/auth/register?token=${state.rows[0].token}`)
+    expect(server!.messages).toHaveLength(0)
   })
 })
 
