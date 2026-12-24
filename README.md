@@ -274,7 +274,7 @@ Use `pm2` or a `systemd` unit to keep the process running across reboots.
 
 All configuration is via environment variables. Start from `.env.example`.
 
-**Upgrading: open registration is gone.** Invite people from **Admin → Users → Invite User**. Until now anybody who could reach the site could make themselves a Viewer account, so go through `/admin/users`, look at every Viewer, and **Remove** anybody you do not recognise. Upgrading changes and deletes no accounts.
+**Upgrading: open registration is gone.** Invite people from **Admin → Users → Invite User**. Until now anybody who could reach the site could make themselves a Viewer account, so go through `/admin/users`, look at every account, Admin and Staff as well as Viewer, and **Remove** anybody you do not recognise. Then look at the pending invitations on `/admin/users/invite` and cancel any you did not expect. Upgrading changes and deletes no accounts.
 
 **Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it. With Microsoft sign-in, also set `AZURE_AD_TENANT_ID` to your organisation: without one, Microsoft sign-in does not accept invitations. With password login off, somebody who accepts an invitation loses their old password: if you turn passwords back on, they must reset it.
 
@@ -388,7 +388,7 @@ Accounts are by invitation only. After the first administrator is set up, nobody
 
 To invite somebody, open **Admin → Users → Invite User** (`/admin/users/invite`), enter their email address and pick a role. The invitation is emailed; if email is not set up, or sending fails, the page shows the link for you to copy and send yourself. A link works once, for that address, for 7 days.
 
-To take somebody's access away, choose **Remove** next to them on `/admin/users`. This removes them from your church; it does not delete records they entered.
+To take somebody's access away, choose **Remove** next to them on `/admin/users`. This removes them from your church and cancels unused invitations addressed to them or sent by them; it does not delete records they entered. Changing an administrator to another role cancels the unused administrator invitations they sent.
 
 ---
 

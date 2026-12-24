@@ -1,0 +1,98 @@
+import 'server-only'
+import { auditLog } from './audit-log'
+import type { UserRole } from './constants'
+import { AppError, ForbiddenError, UnauthorizedError, ValidationError } from './errors'
+import { prisma } from './prisma'
+
+const NOT_ADMIN = 'You are no longer an administrator, so nothing was changed.'
+const BUSY = 'The team was changed at the same moment. Check the list and try again.'
+const GONE = 'That person is not on your team any more.'
+
+/**
+ * A server action that throws shows an error page with the message removed, so a
+ * refusal is handed back as the sentence to show.
+ */
+export async function sentenceIfRefused(change: () => Promise<void>): Promise<string | undefined> {
+  try {
+    await change()
+  } catch (error) {
+    if (error instanceof UnauthorizedError || error instanceof ForbiddenError) return NOT_ADMIN
+    if (error instanceof AppError) return error.message
+    // Prisma's code for a transaction the database stopped to keep it serializable.
+    if ((error as { code?: string }).code === 'P2034') return BUSY
+    throw error
+  }
+}
+
+type Change = Parameters<Extract<Parameters<typeof prisma.$transaction>[0], (tx: never) => unknown>>[0]
+
+/**
+ * The person changing the team must still be an administrator when it changes.
+ * Serializable, because two who remove each other would both pass that check and
+ * leave none, which reopens /setup to anybody.
+ */
+function asAdmin<T>(actorId: string, userId: string, work: (tx: Change, member: Member) => Promise<T>) {
+  return prisma.$transaction(
+    async (tx) => {
+      if (!(await tx.membership.findFirst({ where: { userId: actorId, role: 'ADMIN' } }))) {
+        throw new ForbiddenError()
+      }
+      // Scoped to this church, so an admin here cannot touch a role at another.
+      const member = await tx.membership.findFirst({
+        where: { userId },
+        select: { id: true, role: true, user: { select: { email: true } } },
+      })
+      if (!member) throw new ValidationError(GONE)
+      return work(tx, member)
+    },
+    { isolationLevel: 'Serializable' },
+  )
+}
+
+type Member = { id: string; role: string; user: { email: string } }
+
+export async function changeRole(actorId: string, userId: string, role: UserRole) {
+  if (userId === actorId && role !== 'ADMIN') {
+    throw new ValidationError('You cannot remove your own admin role.')
+  }
+  const before = await asAdmin(actorId, userId, async (tx, member) => {
+    await tx.membership.update({ where: { id: member.id }, data: { role } })
+    // Their open invitations for new administrators would outlast the demotion.
+    if (member.role === 'ADMIN' && role !== 'ADMIN') {
+      await tx.invitation.deleteMany({ where: { usedAt: null, invitedBy: userId, role: 'ADMIN' } })
+    }
+    // The role lives on the membership, the session that caches it on the login.
+    await tx.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } })
+    return member
+  })
+  await auditLog({
+    userId: actorId,
+    action: 'USER_ROLE_CHANGED',
+    resourceType: 'User',
+    resourceId: userId,
+    details: { targetUserEmail: before.user.email, oldRole: before.role, newRole: role },
+  })
+}
+
+/**
+ * Takes away this church's membership only. The account is global, so it stays,
+ * and without a membership it opens nothing here. Unused invitations to or from
+ * the person go too, or they could let them back in.
+ */
+export async function removeMember(actorId: string, userId: string) {
+  if (userId === actorId) throw new ValidationError('You cannot remove yourself.')
+  const removed = await asAdmin(actorId, userId, async (tx, member) => {
+    await tx.membership.delete({ where: { id: member.id } })
+    await tx.invitation.deleteMany({
+      where: { usedAt: null, OR: [{ email: member.user.email.toLowerCase() }, { invitedBy: userId }] },
+    })
+    return member
+  })
+  await auditLog({
+    userId: actorId,
+    action: 'USER_REMOVED',
+    resourceType: 'User',
+    resourceId: userId,
+    details: { targetUserEmail: removed.user.email, oldRole: removed.role },
+  })
+}

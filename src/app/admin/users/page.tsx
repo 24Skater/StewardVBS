@@ -2,115 +2,35 @@ import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
-import { UserRole } from "@/lib/constants";
+import { UserRole, USER_ROLES } from "@/lib/constants";
+import { changeRole, removeMember, sentenceIfRefused } from "@/lib/team";
 import { ValidationError } from "@/lib/errors";
-import { auditLog } from "@/lib/audit-log";
 import RoleSelect from "@/components/RoleSelect";
 import ConfirmButton from "@/components/ConfirmButton";
 
 async function updateUserRole(formData: FormData) {
   "use server";
-  const session = await requireRole("ADMIN");
+  return sentenceIfRefused(async () => {
+    const session = await requireRole("ADMIN");
 
-  const userId = formData.get("userId")?.toString();
-  const role = formData.get("role")?.toString();
-
-  if (!userId) {
-    throw new ValidationError("User ID required");
-  }
-  
-  // Validate role
-  if (!role || !["ADMIN", "STAFF", "VIEWER"].includes(role)) {
-    throw new ValidationError("Invalid role specified");
-  }
-
-  // Scoped to this church, so an admin here cannot change a role at another.
-  const targetMembership = await prisma.membership.findFirst({
-    where: { userId },
-    select: { id: true, role: true, user: { select: { id: true, email: true } } },
-  });
-
-  if (!targetMembership) {
-    throw new ValidationError("User not found");
-  }
-
-  const targetUser = { ...targetMembership.user, role: targetMembership.role };
-
-  // Prevent self-demotion (admin cannot remove their own admin role)
-  if (userId === session.user.id && role !== "ADMIN") {
-    throw new ValidationError("You cannot remove your own admin role");
-  }
-
-  // Prevent removing last admin
-  if (targetUser.role === "ADMIN" && role !== "ADMIN") {
-    const adminCount = await prisma.membership.count({
-      where: { role: "ADMIN" },
-    });
-    if (adminCount <= 1) {
-      throw new ValidationError("Cannot remove the last admin user");
+    const userId = formData.get("userId")?.toString();
+    const role = formData.get("role")?.toString();
+    if (!userId || !USER_ROLES.includes(role as UserRole)) {
+      throw new ValidationError("That change was not understood. Try again.");
     }
-  }
 
-  await prisma.membership.update({
-    where: { id: targetMembership.id },
-    data: { role: role as UserRole },
+    await changeRole(session.user.id, userId, role as UserRole);
+    revalidatePath("/admin/users");
   });
-
-  // The role lives on the membership now, but the session that caches it hangs
-  // off the login, so the bump still belongs on the user.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { sessionVersion: { increment: 1 } },
-  });
-
-  // Audit log
-  await auditLog({
-    userId: session.user.id,
-    action: "USER_ROLE_CHANGED",
-    resourceType: "User",
-    resourceId: userId,
-    details: {
-      targetUserEmail: targetUser.email,
-      oldRole: targetUser.role,
-      newRole: role,
-    },
-  });
-
-  revalidatePath("/admin/users");
 }
 
-/**
- * Takes away this church's membership only. The account is global, so it stays,
- * and without a membership it opens nothing here.
- */
 async function removeUser(userId: string) {
   "use server";
-  const session = await requireRole("ADMIN");
-
-  // The one removing is an admin and stays, so there is always one left.
-  if (userId === session.user.id) {
-    throw new ValidationError("You cannot remove yourself");
-  }
-
-  // Scoped to this church, like the role change above.
-  const membership = await prisma.membership.findFirst({
-    where: { userId },
-    select: { id: true, role: true, user: { select: { email: true } } },
+  return sentenceIfRefused(async () => {
+    const session = await requireRole("ADMIN");
+    await removeMember(session.user.id, userId);
+    revalidatePath("/admin/users");
   });
-  if (!membership) {
-    throw new ValidationError("User not found");
-  }
-
-  await prisma.membership.delete({ where: { id: membership.id } });
-  await auditLog({
-    userId: session.user.id,
-    action: "USER_REMOVED",
-    resourceType: "User",
-    resourceId: userId,
-    details: { targetUserEmail: membership.user.email, oldRole: membership.role },
-  });
-
-  revalidatePath("/admin/users");
 }
 
 export default async function UsersPage() {
@@ -214,7 +134,7 @@ export default async function UsersPage() {
                   ) : (
                     <ConfirmButton
                       action={removeUser.bind(null, user.id)}
-                      confirmMessage={`Remove ${user.email}? They lose access at once. You can invite them again.`}
+                      confirmMessage={`Remove ${user.email}? They lose access at once, and unused invitations to them or sent by them are cancelled. You can invite them again.`}
                     >
                       Remove<span className="sr-only"> {user.email}</span>
                     </ConfirmButton>
