@@ -223,3 +223,20 @@ describe('a provider callback', () => {
     expect(forwarded('/api/auth/session')).toContain('session-token')
   })
 })
+
+describe('the church a request names itself', () => {
+  const forwardedSlug = (headers: Record<string, string>) =>
+    middleware(new NextRequest('http://localhost/api/auth/session', { headers })).headers.get(
+      'x-middleware-request-x-steward-org-slug',
+    )
+
+  it('is ignored: only the host decides', () => {
+    vi.stubEnv('PLATFORM_ROOT_DOMAIN', 'example.test')
+    const sent = { 'x-steward-org-slug': 'victim' }
+    expect(forwardedSlug({ ...sent, host: 'grace-stewardvbs.app.example.test' })).toBe('grace')
+    expect(forwardedSlug({ ...sent, host: 'app.example.test' })).toBeNull()
+
+    vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
+    expect(forwardedSlug({ ...sent, host: 'localhost' })).toBeNull()
+  })
+})

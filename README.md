@@ -274,6 +274,8 @@ Use `pm2` or a `systemd` unit to keep the process running across reboots.
 
 All configuration is via environment variables. Start from `.env.example`.
 
+**Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it.
+
 ### Required
 
 | Variable | Description |

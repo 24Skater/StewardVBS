@@ -15,6 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
 import { redirectTarget, sendMagicLink } from "@/lib/magic-link";
 import { joinFromInvitation } from "@/lib/join-church";
+import { mailErrorFields } from "@/lib/mail";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
 import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/auth-lockout";
 import {
@@ -172,7 +173,7 @@ export const authOptions = {
       try {
         await joinFromInvitation(user.email);
       } catch (error) {
-        logger.error({ err: error }, "Could not accept an invitation at sign-in");
+        logger.error(mailErrorFields(error), "Could not accept an invitation at sign-in");
       }
     },
   },

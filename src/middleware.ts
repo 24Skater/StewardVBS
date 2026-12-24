@@ -32,7 +32,7 @@ export function middleware(request: NextRequest): NextResponse {
     if (!sessionToken) {
       const signinUrl = new URL('/auth/signin', request.url)
       // A path, not request.url: behind a proxy that names the address the server listens on.
-    signinUrl.searchParams.set('callbackUrl', request.nextUrl.pathname + request.nextUrl.search)
+      signinUrl.searchParams.set('callbackUrl', request.nextUrl.pathname + request.nextUrl.search)
       return NextResponse.redirect(signinUrl)
     }
   }
