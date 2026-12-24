@@ -1,21 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import bcrypt from 'bcryptjs'
 
-const { db, lock, limit, invitations } = vi.hoisted(() => ({
+const { db, lock, limit, church } = vi.hoisted(() => ({
+  church: { orgId: 'org-b' as string | null },
   db: {
     user: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     membership: { upsert: vi.fn(), findUnique: vi.fn() },
-    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
+    account: { deleteMany: vi.fn() },
     $transaction: vi.fn(),
   },
   lock: { isAccountLocked: vi.fn(), recordLoginAttempt: vi.fn(), getLockoutRemaining: vi.fn() },
   limit: vi.fn(),
-  invitations: {},
 }))
 
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/org-resolve', () => ({
-  currentOrgId: async () => 'org-b',
+  currentOrgId: async () => church.orgId,
   requireOrgId: async () => 'org-b',
   currentOrg: async () => ({ orgId: 'org-b', slug: 'b' }),
 }))
@@ -45,6 +46,8 @@ beforeEach(() => {
   db.invitation.findUnique.mockResolvedValue(INVITATION)
   db.invitation.findFirst.mockResolvedValue(INVITATION)
   db.user.findUnique.mockResolvedValue(USER)
+  db.invitation.updateMany.mockResolvedValue({ count: 1 })
+  db.account.deleteMany.mockResolvedValue({ count: 0 })
 })
 
 /** A membership is only ever added: one that exists keeps the role it has. */
@@ -60,7 +63,10 @@ describe('accepting with an account that already exists', () => {
 
     expect(response.status).toBe(200)
     expect(db.membership.upsert).toHaveBeenCalledWith(JOINED)
-    expect(db.invitation.update).toHaveBeenCalled()
+    expect(db.invitation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'i1', usedAt: null },
+      data: { usedAt: expect.any(Date) },
+    })
     expect(db.user.update).not.toHaveBeenCalled()
     expect(db.user.create).not.toHaveBeenCalled()
   })
@@ -77,6 +83,26 @@ describe('accepting with an account that already exists', () => {
     expect((await response.json()).error).toBe('That password does not match an account for this email address.')
     expect(db.membership.upsert).not.toHaveBeenCalled()
     expect(lock.recordLoginAttempt).toHaveBeenCalledWith(INVITATION.email, false)
+  })
+
+  it('adds nothing when somebody else took the invitation first', async () => {
+    db.invitation.updateMany.mockResolvedValue({ count: 0 })
+    expect((await accept({ token: 't', password: PASSWORD })).status).toBe(400)
+    expect(db.membership.upsert).not.toHaveBeenCalled()
+  })
+
+  it('compares a password even when there is none, so the timing tells nothing', async () => {
+    const compare = vi.spyOn(bcrypt, 'compare')
+    db.user.findUnique.mockResolvedValue(null)
+    await accept({ token: 't', password: PASSWORD })
+    expect(compare).toHaveBeenCalledTimes(1)
+    compare.mockRestore()
+  })
+
+  it('answers 400 on an address that has no church', async () => {
+    church.orgId = null
+    expect((await accept({ token: 't', password: PASSWORD })).status).toBe(400)
+    church.orgId = 'org-b'
   })
 
   it.each([
@@ -116,6 +142,7 @@ describe('accepting by signing in', () => {
   })
 
   it('joins the church once it has', async () => {
+    db.user.findUnique.mockResolvedValue({ ...USER, password: null })
     await authOptions.events.signIn({ user, account })
     expect(db.membership.upsert).toHaveBeenCalledWith(JOINED)
     expect(db.invitation.findFirst.mock.calls[0][0].where.email).toBe(INVITATION.email)

@@ -20,6 +20,7 @@ import { isAccountLocked, getLockoutRemaining, recordLoginAttempt } from "@/lib/
 import {
   decideSsoSignIn,
   isLocalPasswordLoginAllowed,
+  isOneMicrosoftTenant,
   ssoConfig,
   type SsoProfileClaims,
 } from "@/lib/sso";
@@ -97,6 +98,13 @@ const credentialsProvider = CredentialsProvider({
     },
 });
 
+/** A provider login whose own address is not the account's was attached by somebody else. */
+function isForeignLogin(user: { email?: string | null }, profile?: { email?: string | null }) {
+  return Boolean(
+    profile?.email && user.email && profile.email.toLowerCase() !== user.email.toLowerCase(),
+  );
+}
+
 export const authOptions = {
   adapter: PrismaAdapter(prisma) as any,
   trustHost: true,
@@ -157,8 +165,10 @@ export const authOptions = {
   events: {
     // Only here has the sign-in succeeded. The callback below also runs while a
     // link is merely being asked for, which proves nothing about who asked.
-    async signIn({ user, account }: any) {
+    async signIn({ user, account, profile }: any) {
       if (!user?.email || account?.provider === "credentials") return;
+      if (account?.provider === "microsoft-entra-id" && !isOneMicrosoftTenant()) return;
+      if (isForeignLogin(user, profile)) return;
       try {
         await joinFromInvitation(user.email);
       } catch (error) {
@@ -176,12 +186,17 @@ export const authOptions = {
       // trusts the identity provider's word that the address belongs to
       // whoever is holding it, so refuse when it has not said so — before the
       // sign-in event below could hand out a membership on that basis.
-      if (account?.provider === "auth0") {
+      if (account?.provider === "auth0" || account?.provider === "google") {
         const decision = decideSsoSignIn(profile as SsoProfileClaims | undefined);
         if (!decision.ok) {
           logger.warn({ reason: decision.reason }, "Refused a single sign-on attempt");
           return false;
         }
+      }
+
+      if (isForeignLogin(user, profile)) {
+        logger.warn("Refused a provider login linked to an account with another address");
+        return false;
       }
 
       // Magic link lockout check

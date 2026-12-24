@@ -78,6 +78,19 @@ export function isLocalPasswordLoginAllowed(env: EnvBag = process.env): boolean 
  * connections send the string. Treating the string as falsy would lock out
  * exactly the customers most likely to be paying.
  */
+/**
+ * Whether Microsoft sign-in is limited to one organisation's own directory. With
+ * "any tenant" anyone can make a directory and type any address into it, so the
+ * address a login carries proves nothing.
+ */
+export function isOneMicrosoftTenant(env: EnvBag = process.env): boolean {
+  const tenant = env.AZURE_AD_TENANT_ID?.trim().toLowerCase();
+  return Boolean(tenant) && !MANY_TENANTS.includes(tenant!);
+}
+
+/** The last is the fixed id of the tenant that holds personal accounts. */
+const MANY_TENANTS = ["common", "organizations", "consumers", "9188040d-6c67-4c5b-b112-36a304b66dad"];
+
 export interface SsoProfileClaims {
   email?: string | null;
   email_verified?: boolean | string | null;

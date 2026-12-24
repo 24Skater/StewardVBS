@@ -83,11 +83,23 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
               I already have an account
             </summary>
             <div className="mt-3 space-y-3">
-              {isLocalPasswordLoginAllowed() && <AcceptForm token={invitation.token} />}
+              {isLocalPasswordLoginAllowed() ? (
+                <>
+                  <p className="text-sm text-[var(--st-muted)]">
+                    If your account has a password, enter it to join. If you do not know it, or
+                    you did not set it,{" "}
+                    <Link href="/auth/forgot-password" className="font-medium text-[var(--st-link)]">
+                      reset it
+                    </Link>{" "}
+                    first.
+                  </p>
+                  <AcceptForm token={invitation.token} />
+                </>
+              ) : null}
               <p className="text-sm text-[var(--st-muted)]">
-                You can also{" "}
+                No password on your account?{" "}
                 <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
-                  sign in another way
+                  Sign in
                 </Link>{" "}
                 with this email address to join.
               </p>

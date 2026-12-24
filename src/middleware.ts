@@ -37,6 +37,14 @@ export function middleware(request: NextRequest): NextResponse {
     }
   }
 
+  // Auth.js attaches a new provider login to whoever's session comes with the
+  // callback, so one session would be enough to add a lasting second way in.
+  if (pathname.startsWith('/api/auth/callback/')) {
+    for (const { name } of request.cookies.getAll()) {
+      if (name.includes('authjs.session-token')) request.cookies.delete(name)
+    }
+  }
+
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-nonce', nonce)
   requestHeaders.set('x-request-id', crypto.randomUUID())
