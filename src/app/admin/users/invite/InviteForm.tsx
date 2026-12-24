@@ -2,16 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
+import InviteResult, { type InviteOutcome } from "./InviteResult";
 
 export default function InviteForm() {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{
-    email: string;
-    inviteUrl: string;
-  } | null>(null);
+  const [success, setSuccess] = useState<InviteOutcome | null>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -19,7 +16,9 @@ export default function InviteForm() {
     setError(null);
     setSuccess(null);
 
-    const formData = new FormData(e.currentTarget);
+    // React clears currentTarget after the first await.
+    const form = e.currentTarget;
+    const formData = new FormData(form);
     const data = {
       email: formData.get("email") as string,
       role: formData.get("role") as string,
@@ -35,17 +34,18 @@ export default function InviteForm() {
       const result = await response.json();
 
       if (!response.ok) {
-        setError(result.error || "Failed to send invitation");
+        setError(result.error || "Failed to create invitation");
         return;
       }
 
       setSuccess({
         email: result.invitation.email,
         inviteUrl: result.invitation.inviteUrl,
+        delivery: result.delivery,
       });
 
       // Reset form
-      e.currentTarget.reset();
+      form.reset();
 
       // Refresh the page to show updated invitations list
       router.refresh();
@@ -59,41 +59,12 @@ export default function InviteForm() {
   return (
     <div className="space-y-4">
       {error && (
-        <div className="rounded-md bg-red-50 p-4">
+        <div role="alert" className="rounded-md bg-red-50 p-4">
           <p className="text-sm text-red-800">{error}</p>
         </div>
       )}
 
-      {success && (
-        <div className="rounded-md bg-green-50 p-4 space-y-2">
-          <p className="text-sm text-green-800">
-            <span className="flex items-center gap-1"><CheckCircle2 className="h-4 w-4" /> Invitation sent to <strong>{success.email}</strong></span>
-          </p>
-          <div className="mt-2">
-            <p className="text-xs text-green-700 mb-1">Invitation Link:</p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={success.inviteUrl}
-                className="flex-1 rounded-md border border-green-300 bg-[var(--st-surface)] px-3 py-1 text-xs text-[var(--st-fg)]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(success.inviteUrl);
-                }}
-                className="rounded-md bg-green-600 px-3 py-1 text-xs text-white hover:bg-green-700"
-              >
-                Copy
-              </button>
-            </div>
-            <p className="text-xs text-green-600 mt-1">
-              Share this link with the user or wait for the email to be delivered.
-            </p>
-          </div>
-        </div>
-      )}
+      <InviteResult outcome={success} />
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
