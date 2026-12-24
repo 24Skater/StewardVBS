@@ -15,6 +15,7 @@ vi.mock('@/lib/org-resolve', () => ({ currentOrg: async () => ({ orgId: 'o1', sl
 
 import { POST as forgotPassword } from '@/app/api/auth/forgot-password/route'
 import { sendMagicLink } from '@/lib/magic-link'
+import nodemailer from 'nodemailer'
 
 const EMAIL = 'ada@example.org'
 const LINK = 'http://localhost:3000/api/auth/callback/email?token=s3cret'
@@ -37,6 +38,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   await server?.close()
   server = undefined
@@ -108,5 +111,96 @@ describe('magic link', () => {
     for (const name of ['AUTH0_ISSUER', 'GOOGLE_CLIENT_ID', 'AZURE_AD_CLIENT_ID']) vi.stubEnv(name, '')
     await sendMagicLink(EMAIL, LINK)
     expect(logged()).toContain('s3cret')
+  })
+})
+
+describe('magic link through EMAIL_SERVER', () => {
+  it.each(['smtp.example.com', ''])('is sent there with EMAIL_SERVER_HOST "%s"', async (host) => {
+    server = await fakeSmtp()
+    vi.stubEnv('EMAIL_SERVER', `smtp://127.0.0.1:${server.port}`)
+    vi.stubEnv('EMAIL_SERVER_HOST', host)
+
+    await sendMagicLink(EMAIL, LINK)
+
+    expect(decodeMail(server.messages[0])).toContain('token=s3cret')
+    expect(logged()).not.toContain('s3cret')
+  })
+
+  it('wins over EMAIL_SERVER_HOST', async () => {
+    await useServer('reject')
+    const other = await fakeSmtp()
+    vi.stubEnv('EMAIL_SERVER', `smtp://127.0.0.1:${other.port}`)
+
+    await sendMagicLink(EMAIL, LINK)
+
+    expect(other.messages).toHaveLength(1)
+    await other.close()
+  })
+})
+
+describe('a public relay with no user name', () => {
+  function watchTransport() {
+    vi.stubEnv('EMAIL_SERVER_HOST', 'relay.church.org')
+    return vi
+      .spyOn(nodemailer, 'createTransport')
+      .mockReturnValue({ sendMail: vi.fn() } as never)
+  }
+
+  it('must offer TLS for a sign-in link', async () => {
+    const transport = watchTransport()
+    await sendMagicLink(EMAIL, LINK)
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ requireTLS: true }))
+  })
+
+  it('still carries password resets without it, as it always has', async () => {
+    const transport = watchTransport()
+    await askForReset()
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ requireTLS: false }))
+  })
+})
+
+describe('with passwords off and no mail server, in production', () => {
+  const PROVIDERS = [
+    'AUTH0_ISSUER', 'AUTH0_CLIENT_ID', 'AUTH0_CLIENT_SECRET',
+    'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'AZURE_AD_CLIENT_ID', 'AZURE_AD_CLIENT_SECRET',
+  ]
+
+  function onlyProvider(set: Record<string, string>) {
+    vi.stubEnv('EMAIL_SERVER_HOST', '')
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
+    for (const name of PROVIDERS) vi.stubEnv(name, set[name] ?? '')
+  }
+
+  it.each([
+    ['SSO', { AUTH0_ISSUER: 'https://id.church.org', AUTH0_CLIENT_ID: 'i', AUTH0_CLIENT_SECRET: 's' }],
+    ['Google', { GOOGLE_CLIENT_ID: 'i', GOOGLE_CLIENT_SECRET: 's' }],
+    ['Microsoft', { AZURE_AD_CLIENT_ID: 'i', AZURE_AD_CLIENT_SECRET: 's' }],
+  ])('keeps the link out of the log when %s is a way in', async (_name, set) => {
+    onlyProvider(set)
+    await expect(sendMagicLink(EMAIL, LINK)).rejects.toThrow()
+    expect(logged()).not.toContain('s3cret')
+  })
+
+  it.each(['GOOGLE_CLIENT_ID', 'AZURE_AD_CLIENT_ID'])(
+    'logs it when only %s is set, since that provider is not offered',
+    async (name) => {
+      onlyProvider({ [name]: 'i' })
+      await sendMagicLink(EMAIL, LINK)
+      expect(logged()).toContain('s3cret')
+    },
+  )
+
+  it('fails only after Auth.js has had time to attach its handler', async () => {
+    onlyProvider({ GOOGLE_CLIENT_ID: 'i', GOOGLE_CLIENT_SECRET: 's' })
+    vi.useFakeTimers()
+    let failed = false
+    const sending = sendMagicLink(EMAIL, LINK).catch(() => { failed = true })
+
+    await vi.advanceTimersByTimeAsync(50)
+    expect(failed).toBe(false)
+    await vi.advanceTimersByTimeAsync(60)
+    await sending
+    expect(failed).toBe(true)
   })
 })

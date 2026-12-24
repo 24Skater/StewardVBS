@@ -3,13 +3,13 @@ import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { isLocalPasswordLoginAllowed, ssoConfig } from './sso'
 
-/** Whether somebody can get in without this link. */
+/** Whether somebody can get in without this link: the providers auth-config.ts registers. */
 function hasOtherWayIn(): boolean {
   return Boolean(
     isLocalPasswordLoginAllowed() ||
       ssoConfig() ||
-      process.env.GOOGLE_CLIENT_ID ||
-      process.env.AZURE_AD_CLIENT_ID,
+      (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) ||
+      (process.env.AZURE_AD_CLIENT_ID && process.env.AZURE_AD_CLIENT_SECRET),
   )
 }
 
@@ -28,7 +28,7 @@ async function fail(message: string): Promise<never> {
  * Throws when nothing was delivered, so nobody is told to check their email.
  */
 export async function sendMagicLink(identifier: string, url: string): Promise<void> {
-  if (!isEmailSetUp()) {
+  if (!process.env.EMAIL_SERVER && !isEmailSetUp()) {
     if (process.env.NODE_ENV !== 'production' || !hasOtherWayIn()) {
       logger.info({ identifier, url }, 'DEVELOPMENT MODE - Magic Link')
       return
@@ -46,7 +46,7 @@ export async function sendMagicLink(identifier: string, url: string): Promise<vo
         text: `Sign in to ${host}\n\n${url}\n\n`,
         html: `<p>Sign in to ${host}</p><p><a href="${url}">${url}</a></p>`,
       },
-      process.env.EMAIL_SERVER,
+      { url: process.env.EMAIL_SERVER },
     )
   } catch (error) {
     logger.error(mailErrorFields(error), 'Failed to send the sign-in email')

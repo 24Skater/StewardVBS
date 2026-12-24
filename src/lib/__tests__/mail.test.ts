@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { isEmailSetUp, sendMail, smtpOptions, mailErrorFields } from '../mail'
+import { isEmailSetUp, sendMail, smtpOptions, signInUrl, mailErrorFields } from '../mail'
+// nodemailer's own url reader, to prove the settings arrive.
+import shared from 'nodemailer/lib/shared'
 import { fakeSmtp } from './helpers/fake-smtp'
 
 const message = { to: 'ada@example.org', subject: 'Hello', text: 'Hi' }
@@ -67,8 +69,43 @@ describe('smtpOptions', () => {
 
   it('gives up after about ten seconds, and falls back to 587 for an empty port', () => {
     expect(env({ EMAIL_SERVER_PORT: '' })).toMatchObject({
-      port: 587, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 10_000,
+      port: 587, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000,
     })
+  })
+
+  it('requires TLS for a sign-in link to a public relay, user name or not', () => {
+    const relay = { EMAIL_SERVER_HOST: 'smtp.church.org' }
+    expect(smtpOptions(relay).requireTLS).toBe(false)
+    expect(smtpOptions(relay, true).requireTLS).toBe(true)
+    expect(smtpOptions({ EMAIL_SERVER_HOST: 'mailpit' }, true).requireTLS).toBe(false)
+  })
+})
+
+describe('the EMAIL_SERVER url', () => {
+  const read = (url: string) => shared.parseConnectionUrl(signInUrl(url))
+
+  it('carries the time limits where nodemailer reads them', () => {
+    expect(read('smtp://u:p@smtp.church.org:587')).toMatchObject({
+      host: 'smtp.church.org', port: 587, auth: { user: 'u', pass: 'p' },
+      connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000, dnsTimeout: 10_000,
+    })
+  })
+
+  it('requires TLS of a public relay and not of a local one', () => {
+    expect(read('smtp://smtp.church.org').requireTLS).toBe(true)
+    expect(read('smtp://127.0.0.1:1025').requireTLS).toBeUndefined()
+    expect(read('smtp://[::1]:1025').requireTLS).toBeUndefined()
+  })
+
+  it('leaves what the operator wrote', () => {
+    expect(read('smtp://smtp.church.org?requireTLS=false&socketTimeout=5')).toMatchObject({
+      requireTLS: false, socketTimeout: 5, greetingTimeout: 10_000,
+    })
+  })
+
+  it('gives up on a server that never answers', { timeout: 15_000 }, async () => {
+    server = await fakeSmtp('silent')
+    await expect(sendMail(message, { url: `smtp://127.0.0.1:${server.port}` })).rejects.toThrow()
   })
 })
 
