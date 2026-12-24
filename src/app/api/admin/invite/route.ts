@@ -5,6 +5,9 @@ import { createInvitation } from "@/lib/invitations";
 import { auditLog } from "@/lib/audit-log";
 import { prisma } from "@/lib/prisma";
 import { UserRole } from "@/lib/constants";
+import { deliverInvitation } from "@/lib/invite-email";
+import { logger } from "@/lib/logger";
+import { mailErrorFields } from "@/lib/mail";
 
 const inviteSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -47,10 +50,6 @@ export async function POST(req: Request) {
       session.user.id
     );
 
-    // Generate the invitation URL
-    const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000";
-    const inviteUrl = `${baseUrl}/auth/register?token=${invitation.token}`;
-
     // Audit log
     await auditLog({
       userId: session.user.id,
@@ -64,15 +63,14 @@ export async function POST(req: Request) {
       },
     });
 
-    // In production, you would send an email here
-    // For now, we'll return the invitation link
-    console.log(`📧 Invitation created for ${normalizedEmail}`);
-    console.log(`   Role: ${role}`);
-    console.log(`   Link: ${inviteUrl}`);
-    console.log(`   Expires: ${invitation.expiresAt.toISOString()}`);
+    const { delivery, inviteUrl } = await deliverInvitation(
+      invitation,
+      session.user.name || session.user.email || "An administrator"
+    );
 
     return NextResponse.json({
       success: true,
+      delivery,
       invitation: {
         id: invitation.id,
         email: invitation.email,
@@ -82,7 +80,8 @@ export async function POST(req: Request) {
       },
     });
   } catch (error) {
-    console.error("Invitation error:", error);
+    // Not the error itself: a database error can quote the address and token.
+    logger.error(mailErrorFields(error), "Invitation failed");
     return NextResponse.json(
       { error: "Failed to create invitation" },
       { status: 500 }
