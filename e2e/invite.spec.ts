@@ -64,3 +64,46 @@ test("says when a cancel fails", async ({ page }) => {
   await cancel.click();
   await expect(page.getByRole("alert").filter({ hasText: "Could not cancel" })).toBeVisible();
 });
+
+test("an invited viewer can be removed, and then sees only the page that says to ask", async ({
+  page,
+  browser,
+}) => {
+  const email = address();
+  await page.goto("/admin/users/invite");
+  await page.getByLabel("Email Address").fill(email);
+  await page.getByLabel("Role").selectOption("VIEWER");
+  await page.getByLabel("Email Address").press("Enter");
+  const link = await page.getByLabel("Invitation link").inputValue();
+
+  // An address of its own: the register spec uses up the shared rate limit.
+  const theirs = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { "x-forwarded-for": "203.0.113.36" },
+  });
+  const invitee = await theirs.newPage();
+  await invitee.goto(new URL(link).pathname + new URL(link).search);
+  await invitee.fill("#password", "Invitee1pass");
+  await invitee.fill("#confirmPassword", "Invitee1pass");
+  await invitee.getByRole("button", { name: "Create account" }).click();
+  await invitee.waitForURL(/registered=true/);
+  await invitee.fill('input[name="email"]', email);
+  await invitee.fill('input[name="password"]', "Invitee1pass");
+  await invitee.click('button[type="submit"]');
+  await invitee.waitForURL((url) => !url.pathname.startsWith("/auth"));
+
+  await page.goto("/admin/users");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: `Remove ${email}` }).press("Enter");
+  await expect(page.getByRole("row").filter({ hasText: email })).toHaveCount(0);
+
+  for (const path of ["/dashboard", "/students", "/students/new", "/checkin", "/attendance", "/schedule", "/reports", "/admin/users"]) {
+    const response = await invitee.goto(path);
+    expect(response?.status(), path).toBeLessThan(400);
+    await expect(invitee, path).toHaveURL(/invitation-needed/);
+  }
+  await invitee.setViewportSize({ width: 320, height: 640 });
+  const overflow = await invitee.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await theirs.close();
+});

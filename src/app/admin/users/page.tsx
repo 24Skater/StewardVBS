@@ -6,6 +6,7 @@ import { UserRole } from "@/lib/constants";
 import { ValidationError } from "@/lib/errors";
 import { auditLog } from "@/lib/audit-log";
 import RoleSelect from "@/components/RoleSelect";
+import ConfirmButton from "@/components/ConfirmButton";
 
 async function updateUserRole(formData: FormData) {
   "use server";
@@ -78,7 +79,42 @@ async function updateUserRole(formData: FormData) {
   revalidatePath("/admin/users");
 }
 
+/**
+ * Takes away this church's membership only. The account is global, so it stays,
+ * and without a membership it opens nothing here.
+ */
+async function removeUser(userId: string) {
+  "use server";
+  const session = await requireRole("ADMIN");
+
+  // The one removing is an admin and stays, so there is always one left.
+  if (userId === session.user.id) {
+    throw new ValidationError("You cannot remove yourself");
+  }
+
+  // Scoped to this church, like the role change above.
+  const membership = await prisma.membership.findFirst({
+    where: { userId },
+    select: { id: true, role: true, user: { select: { email: true } } },
+  });
+  if (!membership) {
+    throw new ValidationError("User not found");
+  }
+
+  await prisma.membership.delete({ where: { id: membership.id } });
+  await auditLog({
+    userId: session.user.id,
+    action: "USER_REMOVED",
+    resourceType: "User",
+    resourceId: userId,
+    details: { targetUserEmail: membership.user.email, oldRole: membership.role },
+  });
+
+  revalidatePath("/admin/users");
+}
+
 export default async function UsersPage() {
+  const session = await requireRole("ADMIN");
   // Memberships, not users. `user.findMany()` is unscoped by design — a login
   // is global — so listing users directly would show this church every other
   // church's staff. The membership is the church-shaped half, and the guard
@@ -116,7 +152,7 @@ export default async function UsersPage() {
         </Link>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
+      <div className="overflow-x-auto rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
         <table className="min-w-full divide-y divide-[var(--st-border)]">
           <thead className="bg-[var(--st-bg)]">
             <tr>
@@ -173,14 +209,23 @@ export default async function UsersPage() {
                   {new Date(user.createdAt).toLocaleDateString()}
                 </td>
                 <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
-                  <span className="text-[var(--st-muted)]">—</span>
+                  {user.id === session.user.id ? (
+                    <span className="text-[var(--st-muted)]">—</span>
+                  ) : (
+                    <ConfirmButton
+                      action={removeUser.bind(null, user.id)}
+                      confirmMessage={`Remove ${user.email}? They lose access at once. You can invite them again.`}
+                    >
+                      Remove<span className="sr-only"> {user.email}</span>
+                    </ConfirmButton>
+                  )}
                 </td>
               </tr>
             ))}
             {users.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-6 py-8 text-center text-sm text-[var(--st-muted)]">
-                  No users yet. Users will be created automatically when they sign in.
+                  No users yet. Use Invite User to add one.
                 </td>
               </tr>
             )}
@@ -190,8 +235,8 @@ export default async function UsersPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
         <p className="text-sm text-blue-800">
-          <strong>Note:</strong> Users are created automatically when they sign in. Use the 
-          &quot;Invite User&quot; button to send an invitation with a pre-assigned role.
+          <strong>Note:</strong> Accounts are by invitation only. Use the &quot;Invite User&quot;
+          button, and remove anybody you do not recognise.
         </p>
       </div>
     </div>

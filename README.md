@@ -274,6 +274,8 @@ Use `pm2` or a `systemd` unit to keep the process running across reboots.
 
 All configuration is via environment variables. Start from `.env.example`.
 
+**Upgrading: open registration is gone.** Invite people from **Admin → Users → Invite User**. Until now anybody who could reach the site could make themselves a Viewer account, so go through `/admin/users`, look at every Viewer, and **Remove** anybody you do not recognise. Upgrading changes and deletes no accounts.
+
 **Upgrading?** Check that `NEXTAUTH_URL` is set to the address people use. Production no longer emails a link without it. With Microsoft sign-in, also set `AZURE_AD_TENANT_ID` to your organisation: without one, Microsoft sign-in does not accept invitations. With password login off, somebody who accepts an invitation loses their old password: if you turn passwords back on, they must reset it.
 
 ### Required
@@ -380,11 +382,13 @@ prisma/
 |------|-------------|
 | **Admin** | Full access — admin panel, settings, events, user management, all data |
 | **Staff** | Manage students, run check-in, view schedules and attendance |
-| **Viewer** | Read-only — students, attendance records, schedules |
+| **Viewer** | Read-only — the dashboard |
 
-New registrations default to **Staff**. Promote users in `/admin/users`.
+Accounts are by invitation only. After the first administrator is set up, nobody can register or sign in for the first time without one.
 
-OAuth sign-ins (Google / Microsoft) default to **Viewer** until promoted by an Admin.
+To invite somebody, open **Admin → Users → Invite User** (`/admin/users/invite`), enter their email address and pick a role. The invitation is emailed; if email is not set up, or sending fails, the page shows the link for you to copy and send yourself. A link works once, for that address, for 7 days.
+
+To take somebody's access away, choose **Remove** next to them on `/admin/users`. This removes them from your church; it does not delete records they entered.
 
 ---
 

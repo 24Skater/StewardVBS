@@ -6,6 +6,7 @@ import { requireOrgId } from '@/lib/org-resolve'
 
 export type AuditAction =
   | 'USER_ROLE_CHANGED'
+  | 'USER_REMOVED'
   | 'EVENT_CREATED'
   | 'EVENT_UPDATED'
   | 'EVENT_DELETED'

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-const { session, students, redirect } = vi.hoisted(() => ({
+const { session, students, redirect, invited } = vi.hoisted(() => ({
+  invited: vi.fn(),
   session: vi.fn(),
   students: vi.fn(),
   redirect: vi.fn((to: string) => {
@@ -24,7 +25,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 vi.mock('@/lib/setup', () => ({ needsSetup: async () => false }))
 vi.mock('@/lib/settings', () => ({ getSettings: async () => ({ siteName: 'VBS' }) }))
-vi.mock('@/lib/invitations', () => ({ validateInvitation: async () => null }))
+vi.mock('@/lib/invitations', () => ({ validateInvitation: invited }))
 vi.mock('@/lib/event', () => ({ getActiveEvent: async () => ({ id: 'e1', year: 2026, theme: null }) }))
 vi.mock('@/lib/prisma', () => {
   const none = { findMany: async () => [], count: async () => 0 }
@@ -42,12 +43,15 @@ vi.mock('@/lib/prisma', () => {
 import Dashboard from '@/app/dashboard/page'
 import RegisterPage from '@/app/auth/register/page'
 import SignInPage from '@/app/auth/signin/page'
+import MembersOnly from '@/components/MembersOnly'
 
+const INVITATION = { token: 't', email: 'ada@example.org', role: 'STAFF', inviter: { name: 'Pat' } }
 const CHILD = { id: 's1', name: 'Miriam Example', category: 'Kids', createdAt: new Date(), dateOfBirth: null }
 const as = (role: string) => session.mockResolvedValue({ user: { id: 'u1', role } })
 
 beforeEach(() => {
   redirect.mockClear()
+  invited.mockReset().mockResolvedValue(null)
   students.mockReset().mockResolvedValue([CHILD])
 })
 
@@ -55,7 +59,7 @@ describe('somebody signed in who does not belong to this church', () => {
   beforeEach(() => session.mockResolvedValue({ user: null }))
 
   it.each([
-    ['register', () => RegisterPage({ searchParams: Promise.resolve({}) })],
+    ['register', () => (invited.mockResolvedValue(INVITATION), RegisterPage({ searchParams: Promise.resolve({ token: 't' }) }))],
     ['sign-in', () => SignInPage({ searchParams: Promise.resolve({}) })],
   ])('can use the %s page', async (_name, page) => {
     await expect(page()).resolves.toBeTruthy()
@@ -65,6 +69,35 @@ describe('somebody signed in who does not belong to this church', () => {
   it('is sent from the dashboard to sign in, not shown an error', async () => {
     await expect(Dashboard()).rejects.toThrow('redirect /auth/signin')
     expect(students).not.toHaveBeenCalled()
+  })
+})
+
+describe('the staff pages', () => {
+  const open = () => MembersOnly({ children: 'the page' })
+
+  it.each([
+    ['somebody who is no member', { user: null, noMembership: true }, '/auth/invitation-needed'],
+    ['a session that went stale', { user: null }, '/auth/signin'],
+  ])('send %s to a plain page instead of failing', async (_name, current, to) => {
+    session.mockResolvedValue(current)
+    await expect(open()).rejects.toThrow(`redirect ${to}`)
+  })
+
+  it.each([
+    ['a member', { user: { id: 'u1', role: 'VIEWER' } }],
+    ['nobody signed in, whom the middleware handles', null],
+  ])('are left alone for %s', async (_name, current) => {
+    session.mockResolvedValue(current)
+    expect(renderToStaticMarkup(await open())).toBe('the page')
+  })
+})
+
+describe('registering without an invitation', () => {
+  it.each([{}, { token: 'used-or-unknown' }])('offers no form, only the page that says to ask (%o)', async (params) => {
+    session.mockResolvedValue(null)
+    await expect(RegisterPage({ searchParams: Promise.resolve(params) })).rejects.toThrow(
+      'redirect /auth/invitation-needed',
+    )
   })
 })
 
@@ -106,7 +139,8 @@ describe('registering with passwords turned off', () => {
   it('offers no password form, and says how to get in', async () => {
     vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
     session.mockResolvedValue(null)
-    const page = renderToStaticMarkup(await RegisterPage({ searchParams: Promise.resolve({}) }))
+    invited.mockResolvedValue(INVITATION)
+    const page = renderToStaticMarkup(await RegisterPage({ searchParams: Promise.resolve({ token: 't' }) }))
 
     expect(page).not.toContain('type="password"')
     expect(page).toContain('Sign in with your email address')

@@ -27,9 +27,10 @@ test.describe("Sign-in page", () => {
     await expect(page.locator('a[href*="forgot-password"]')).toBeVisible();
   });
 
-  test("has a link to register", async ({ page }) => {
+  test("offers no way to register without an invitation", async ({ page }) => {
     await page.goto("/auth/signin");
-    await expect(page.locator('a[href*="register"]')).toBeVisible();
+    await expect(page.locator('input[name="email"]')).toBeVisible();
+    await expect(page.locator('a[href*="register"]')).toHaveCount(0);
   });
 });
 

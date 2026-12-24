@@ -2,6 +2,40 @@ import 'server-only'
 import type { Invitation } from '@prisma/client'
 import { prisma } from './prisma'
 import { isLocalPasswordLoginAllowed, isOneMicrosoftTenant } from './sso'
+import { currentOrgId } from './org-resolve'
+import { roleInCurrentOrg } from './membership'
+
+// Scoped to the church this request is for by lib/prisma.ts.
+const openInvitationFor = (email: string) =>
+  prisma.invitation.findFirst({
+    where: { email, usedAt: null, expiresAt: { gt: new Date() } },
+  })
+
+/**
+ * Whether a link or provider sign-in may go on: only for a member of this
+ * church or somebody invited to it. Auth.js makes an account for any other.
+ */
+export async function mayComeIn(
+  email: string | null | undefined,
+  { provider, providerAccountId }: { provider: string; providerAccountId?: string },
+): Promise<boolean> {
+  if (!email || !(await currentOrgId())) return false
+  const address = email.toLowerCase()
+  const linked = providerAccountId
+    ? await prisma.account.findUnique({
+        where: { provider_providerAccountId: { provider, providerAccountId } },
+        select: { userId: true },
+      })
+    : null
+  // A multi-tenant Microsoft login proves no address, so only its link counts.
+  // Looking the address up would tell whoever claims it whether it has an account.
+  if (provider === 'microsoft-entra-id' && !isOneMicrosoftTenant() && !linked) return false
+  const userId =
+    linked?.userId ??
+    (await prisma.user.findUnique({ where: { email: address }, select: { id: true } }))?.id
+  if (userId && (await roleInCurrentOrg(userId))) return true
+  return Boolean(await openInvitationFor(address))
+}
 
 /**
  * Adds the invited church to an account that has proved it is the invitee's.
@@ -47,10 +81,7 @@ export async function joinChurch(
  */
 export async function joinFromInvitation(email: string) {
   const address = email.toLowerCase()
-  // Scoped to the church this request is for by lib/prisma.ts.
-  const invitation = await prisma.invitation.findFirst({
-    where: { email: address, usedAt: null, expiresAt: { gt: new Date() } },
-  })
+  const invitation = await openInvitationFor(address)
   if (!invitation) return
   const user = await prisma.user.findUnique({
     where: { email: address },

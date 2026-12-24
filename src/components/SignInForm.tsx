@@ -254,15 +254,6 @@ export default function SignInForm() {
               Forgot password?
             </Link>
           </p>
-          <p>
-            Don&apos;t have an account?{" "}
-            <Link
-              href="/auth/register"
-              className="font-medium text-[var(--st-primary)] hover:opacity-80"
-            >
-              Create one
-            </Link>
-          </p>
         </div>
       )}
 

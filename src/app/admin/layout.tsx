@@ -1,4 +1,5 @@
 import { requireRole } from "@/lib/auth";
+import { sendNonMembersAway } from "@/components/MembersOnly";
 import AdminNav from "@/components/AdminNav";
 
 export default async function AdminLayout({
@@ -6,6 +7,7 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  await sendNonMembersAway();
   await requireRole("ADMIN");
 
   return (

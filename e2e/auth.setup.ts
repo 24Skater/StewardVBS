@@ -3,16 +3,16 @@ import { PrismaClient } from "@prisma/client";
 import { TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD } from "./helpers/auth";
 import { seedOrg } from "../prisma/seed-org";
 
-// This runs once before authenticated specs. It registers a test admin user
-// (if not already registered), upgrades them to ADMIN role, and saves session
+// This runs once before authenticated specs. It creates the test admin through
+// the setup wizard's endpoint (or keeps the one already there) and saves session
 // cookies to playwright/.auth/admin.json.
 
 /**
- * Promote the registered test user to ADMIN.
+ * Make sure the test user is an ADMIN.
  *
- * Registration defaults to a non-admin role, and `needsSetup()` redirects
- * /auth/signin to /setup whenever no ADMIN exists — so without this the whole
- * public suite sees the first-launch wizard instead of the sign-in page.
+ * Setup is refused once a database has an administrator, so a test user left
+ * there by an earlier run may hold a lower role. `needsSetup()` redirects
+ * /auth/signin to /setup whenever no ADMIN exists.
  *
  * This talks to the database through Prisma rather than shelling into a
  * container. The previous `docker exec vbs-app-db-1 psql ...` only ever worked
@@ -31,7 +31,7 @@ async function upgradeTestAdminRole(prisma: PrismaClient): Promise<void> {
   // obscurely against the setup wizard.
   expect(
     count,
-    `Expected to promote ${TEST_ADMIN_EMAIL} to ADMIN, but they have no membership. Did registration fail?`
+    `Expected to promote ${TEST_ADMIN_EMAIL} to ADMIN, but they have no membership. Did setup fail?`
   ).toBeGreaterThan(0);
 }
 
@@ -66,14 +66,11 @@ setup("create test admin session", async ({ page }) => {
   const prisma = new PrismaClient({ datasourceUrl: url });
 
   try {
-    // The church has to exist before anyone can join it. Registration creates a
-    // login and a membership together, and a membership needs a church — on a
-    // real install the first-run wizard or provisioning does this, and here the
-    // fixture stands in for both.
+    // The church the fixtures below belong to; setup joins the one it finds.
     await seedOrg(prisma);
 
-    // Try to register the test admin user — idempotent (server ignores duplicate email)
-    await page.request.post("/api/auth/register", {
+    // Refused on a database that already has an admin, which is fine.
+    await page.request.post("/api/setup", {
       data: {
         email: TEST_ADMIN_EMAIL,
         password: TEST_ADMIN_PASSWORD,
@@ -81,7 +78,6 @@ setup("create test admin session", async ({ page }) => {
       },
     });
 
-    // Registration defaults to a non-admin role.
     await upgradeTestAdminRole(prisma);
     await ensureActiveEvent(prisma);
   } finally {

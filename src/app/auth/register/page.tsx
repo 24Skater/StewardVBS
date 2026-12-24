@@ -37,10 +37,9 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
 
   const settings = await getSettings();
 
-  // Check if there's a valid invitation token
-  let invitation = null;
-  if (params.token) {
-    invitation = await validateInvitation(params.token);
+  const invitation = params.token ? await validateInvitation(params.token) : null;
+  if (!invitation) {
+    redirect("/auth/invitation-needed");
   }
 
   return (
@@ -61,58 +60,52 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
             {settings.siteName}
           </h1>
           <p className="mt-2 text-sm text-[var(--st-muted)]">
-            {invitation
-              ? "You've been invited to join"
-              : "Create your account"}
+            You&apos;ve been invited to join
           </p>
         </div>
 
-        {invitation && (
-          <div className="rounded-md bg-[var(--st-surface)] border border-[var(--st-border)] p-4">
-            <p className="text-sm text-[var(--st-fg)]">
-              You&apos;ve been invited by{" "}
-              <strong>{invitation.inviter.name || invitation.inviter.email}</strong>{" "}
-              to join as <strong>{invitation.role}</strong>.
-            </p>
-          </div>
-        )}
+        <div className="rounded-md bg-[var(--st-surface)] border border-[var(--st-border)] p-4">
+          <p className="text-sm text-[var(--st-fg)]">
+            You&apos;ve been invited by{" "}
+            <strong>{invitation.inviter.name || invitation.inviter.email}</strong>{" "}
+            to join as <strong>{invitation.role}</strong>.
+          </p>
+        </div>
 
         {/* Offered to every invitee: showing it only to people with an account would say who has one. */}
-        {invitation && (
-          <details className="rounded-md border border-[var(--st-border)] p-4">
-            <summary className="cursor-pointer text-sm font-medium text-[var(--st-fg)]">
-              I already have an account
-            </summary>
-            <div className="mt-3 space-y-3">
-              {isLocalPasswordLoginAllowed() ? (
-                <>
-                  <p className="text-sm text-[var(--st-muted)]">
-                    If your account has a password, enter it to join. If you do not know it, or
-                    you did not set it,{" "}
-                    <Link href="/auth/forgot-password" className="font-medium text-[var(--st-link)]">
-                      reset it
-                    </Link>{" "}
-                    first.
-                  </p>
-                  <AcceptForm token={invitation.token} />
-                </>
-              ) : null}
-              <p className="text-sm text-[var(--st-muted)]">
-                No password on your account?{" "}
-                <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
-                  Sign in
-                </Link>{" "}
-                with this email address to join.
-              </p>
-            </div>
-          </details>
-        )}
+        <details className="rounded-md border border-[var(--st-border)] p-4">
+          <summary className="cursor-pointer text-sm font-medium text-[var(--st-fg)]">
+            I already have an account
+          </summary>
+          <div className="mt-3 space-y-3">
+            {isLocalPasswordLoginAllowed() ? (
+              <>
+                <p className="text-sm text-[var(--st-muted)]">
+                  If your account has a password, enter it to join. If you do not know it, or
+                  you did not set it,{" "}
+                  <Link href="/auth/forgot-password" className="font-medium text-[var(--st-link)]">
+                    reset it
+                  </Link>{" "}
+                  first.
+                </p>
+                <AcceptForm token={invitation.token} />
+              </>
+            ) : null}
+            <p className="text-sm text-[var(--st-muted)]">
+              No password on your account?{" "}
+              <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
+                Sign in
+              </Link>{" "}
+              with this email address to join.
+            </p>
+          </div>
+        </details>
 
         {isLocalPasswordLoginAllowed() ? (
           <RegisterForm
-            inviteToken={params.token}
-            invitedEmail={invitation?.email}
-            invitedRole={invitation?.role}
+            inviteToken={invitation.token}
+            invitedEmail={invitation.email}
+            invitedRole={invitation.role}
           />
         ) : (
           <p className="text-center text-sm text-[var(--st-fg)]">
