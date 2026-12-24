@@ -56,11 +56,17 @@ export async function getSettings(): Promise<AppSettings> {
     // most dangerous line in the schema once churches share a database: every
     // church would have read, and written, the same settings row.
     const orgId = await requireOrgId();
-    return await prisma.appSettings.upsert({
-      where: { orgId },
-      update: {},
-      create: { orgId },
-    });
+    return await prisma.appSettings
+      .upsert({
+        where: { orgId },
+        update: {},
+        create: { orgId },
+      })
+      .catch((error) => {
+        // Two first requests can both find no row and both insert; the loser reads the winner's.
+        if (error?.code !== "P2002") throw error;
+        return prisma.appSettings.findUniqueOrThrow({ where: { orgId } });
+      });
   } catch (error: any) {
     if (error?.code === 'P1001' || error?.message?.includes("Can't reach database server")) {
       throw new Error(
