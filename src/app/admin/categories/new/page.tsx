@@ -85,6 +85,7 @@ async function createCategoryAction(formData: FormData) {
 }
 
 export default async function NewCategoryPage() {
+  await requireRole("ADMIN");
   const events = await prisma.event.findMany({
     select: { id: true, year: true, theme: true },
     orderBy: { year: "desc" },

@@ -130,6 +130,7 @@ type Props = {
 };
 
 export default async function EditEventPage({ params }: Props) {
+  await requireRole("ADMIN");
   const { id: idParam } = await params;
   const id = Number(idParam);
   if (isNaN(id)) return notFound();

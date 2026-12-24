@@ -40,6 +40,7 @@ async function deleteCategoryAction(id: number) {
 }
 
 export default async function CategoriesPage() {
+  await requireRole("ADMIN");
   const categories = await getCategories();
   const events = await prisma.event.findMany({
     select: { id: true, year: true, theme: true },

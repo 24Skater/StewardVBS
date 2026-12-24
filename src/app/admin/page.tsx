@@ -3,8 +3,10 @@ import { getActiveEvent } from "@/lib/event";
 import { getSettings } from "@/lib/settings";
 import Card from "@/components/card";
 import Link from "next/link";
+import { requireRole } from "@/lib/auth";
 
 export default async function AdminDashboard() {
+  await requireRole("ADMIN");
   const [settings, eventCount, userCount, categoryCount] = await Promise.all([
     getSettings(),
     prisma.event.count(),
