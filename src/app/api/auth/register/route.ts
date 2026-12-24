@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { auditLog } from "@/lib/audit-log";
-import { validateInvitation, markInvitationUsed } from "@/lib/invitations";
+import { validateInvitation } from "@/lib/invitations";
 import { BCRYPT_ROUNDS } from "@/lib/constants";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
@@ -12,6 +12,8 @@ import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 
 const REGISTER_WINDOW_MS = 15 * 60 * 1000;
 const REGISTER_MAX_REQUESTS = 10;
+
+const NEED_INVITATION = "You need an invitation. Ask an administrator for a new one.";
 
 const registerSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -79,7 +81,7 @@ export async function POST(req: Request) {
     const invitation = inviteToken ? await validateInvitation(inviteToken) : null;
     if (!invitation) {
       return NextResponse.json(
-        { error: "You need an invitation. Ask an administrator for a new one." },
+        { error: NEED_INVITATION },
         { status: 403 }
       );
     }
@@ -111,6 +113,14 @@ export async function POST(req: Request) {
     // in one transaction, because a login with no membership can sign in
     // nowhere and would be a dead account.
     const user = await prisma.$transaction(async (tx) => {
+      // Claimed before anything is made: it may have been cancelled, or have
+      // run out, since it was read.
+      const claimed = await tx.invitation.updateMany({
+        where: { token: invitation.token, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      if (!claimed.count) return null;
+
       const created = await tx.user.create({
         data: {
           email: normalizedEmail,
@@ -127,7 +137,9 @@ export async function POST(req: Request) {
       return created;
     });
 
-    await markInvitationUsed(invitation.token);
+    if (!user) {
+      return NextResponse.json({ error: NEED_INVITATION }, { status: 403 });
+    }
 
     // Audit log the registration
     await auditLog({

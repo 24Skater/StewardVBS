@@ -50,7 +50,7 @@ export async function joinChurch(
   const { id, orgId, role } = invitation
   return prisma.$transaction(async (tx) => {
     const claimed = await tx.invitation.updateMany({
-      where: { id, usedAt: null },
+      where: { id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
     })
     if (!claimed.count) return false

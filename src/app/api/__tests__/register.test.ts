@@ -9,6 +9,7 @@ vi.mock("@/lib/prisma", () => ({
       create: vi.fn(),
     },
     membership: { create: vi.fn() },
+    invitation: { updateMany: vi.fn() },
     $transaction: mockTransaction,
   },
 }));
@@ -22,7 +23,6 @@ vi.mock("@/lib/org-resolve", () => ({
 vi.mock("@/lib/audit-log", () => ({ auditLog: vi.fn() }));
 vi.mock("@/lib/invitations", () => ({
   validateInvitation: vi.fn().mockResolvedValue(null),
-  markInvitationUsed: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ success: true, remaining: 9, resetAt: Date.now() + 60_000 }),
@@ -52,6 +52,7 @@ describe("POST /api/auth/register", () => {
       token === "good" ? ({ email: "alice@example.com", role: "STAFF", token } as any) : null
     );
     vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.invitation.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(prisma.user.create).mockResolvedValue({
       id: "user-1",
       email: "alice@example.com",
@@ -155,6 +156,22 @@ describe("POST /api/auth/register", () => {
     expect(prisma.membership.create).toHaveBeenCalledWith({
       data: { userId: "user-1", orgId: "org-test", role: "STAFF" },
     });
+  });
+
+  it("claims the invitation before making the account", async () => {
+    await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(prisma.invitation.updateMany).toHaveBeenCalledWith({
+      where: { token: "good", usedAt: null, expiresAt: { gt: expect.any(Date) } },
+      data: { usedAt: expect.any(Date) },
+    });
+  });
+
+  it("makes no account when the invitation is cancelled during registration", async () => {
+    vi.mocked(prisma.invitation.updateMany).mockResolvedValueOnce({ count: 0 });
+    const res = await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(res.status).toBe(403);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.membership.create).not.toHaveBeenCalled();
   });
 
   it("returns 429 when rate limit exceeded", async () => {

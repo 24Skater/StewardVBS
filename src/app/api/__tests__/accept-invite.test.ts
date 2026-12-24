@@ -64,7 +64,7 @@ describe('accepting with an account that already exists', () => {
     expect(response.status).toBe(200)
     expect(db.membership.upsert).toHaveBeenCalledWith(JOINED)
     expect(db.invitation.updateMany).toHaveBeenCalledWith({
-      where: { id: 'i1', usedAt: null },
+      where: { id: 'i1', usedAt: null, expiresAt: { gt: expect.any(Date) } },
       data: { usedAt: expect.any(Date) },
     })
     expect(db.user.update).not.toHaveBeenCalled()

@@ -55,16 +55,6 @@ export async function validateInvitation(token: string) {
 }
 
 /**
- * Mark an invitation as used
- */
-export async function markInvitationUsed(token: string) {
-  await prisma.invitation.update({
-    where: { token },
-    data: { usedAt: new Date() },
-  });
-}
-
-/**
  * Get pending invitations for the admin panel
  */
 export async function getPendingInvitations() {

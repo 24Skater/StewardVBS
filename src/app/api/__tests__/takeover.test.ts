@@ -325,6 +325,22 @@ describe('a first sign-in without an invitation', () => {
     await expect(asked).resolves.toBe(true)
   })
 
+  it('goes by the linked login, not by the address it carries now', async () => {
+    store.users.push({ id: 'u9', email: 'other@b.test', sessionVersion: 1 })
+    store.memberships.push({ orgId: 'org-a', userId: 'u9', role: 'STAFF' })
+    store.accounts.push({ userId: 'u9', provider: 'google', providerAccountId: 'sub-9' })
+    await expect(attempt('google')).resolves.toBe(true)
+  })
+
+  it('finds a member by an address written with capitals', async () => {
+    account('org-a')
+    const spelled = authOptions.callbacks.signIn({
+      user: { id: 'new', email: 'Pastor@B.test' },
+      account: { provider: 'email', providerAccountId: 'Pastor@B.test' },
+    })
+    await expect(spelled).resolves.toBe(true)
+  })
+
   describe('with a Microsoft login that proves no address', () => {
     beforeEach(() => vi.stubEnv('AZURE_AD_TENANT_ID', ''))
 
