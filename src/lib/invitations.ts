@@ -3,10 +3,15 @@ import { prisma } from "./prisma";
 import { randomBytes } from "crypto";
 import { UserRole } from "./constants";
 import { requireOrgId } from '@/lib/org-resolve';
+import { AppError, ForbiddenError } from "./errors";
+import { gaveUp, lockTeam } from "./team";
 
 /**
  * Create an invitation for a user to join with a specific role
  * Deletes any existing invitation for the same email
+ *
+ * One transaction with the check, under the team's lock, so an administrator being
+ * removed or demoted while sending cannot leave an invitation behind.
  */
 export async function createInvitation(
   email: string,
@@ -17,21 +22,24 @@ export async function createInvitation(
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
   const normalizedEmail = email.toLowerCase();
 
-  // Delete existing invitation for this email if any
-  await prisma.invitation.deleteMany({
-    where: { email: normalizedEmail },
-  });
+  const orgId = await requireOrgId();
 
-  return await prisma.invitation.create({
-    data: {
-      orgId: await requireOrgId(),
-      email: normalizedEmail,
-      role,
-      token,
-      expiresAt,
-      invitedBy,
-    },
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockTeam(tx, orgId);
+      if (!(await tx.membership.findFirst({ where: { userId: invitedBy, role: "ADMIN" } }))) {
+        throw new ForbiddenError("You are no longer an administrator, so no invitation was made.");
+      }
+      // Delete existing invitation for this email if any
+      await tx.invitation.deleteMany({ where: { email: normalizedEmail } });
+      return tx.invitation.create({
+        data: { orgId, email: normalizedEmail, role, token, expiresAt, invitedBy },
+      });
+    });
+  } catch (error) {
+    if (!gaveUp(error)) throw error;
+    throw new AppError("The team was changed at the same moment. Try sending the invitation again.", 409);
+  }
 }
 
 /**

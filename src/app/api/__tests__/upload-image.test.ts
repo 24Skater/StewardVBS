@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/lib/auth", () => ({
-  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1", role: "STAFF" } }),
-}));
+vi.mock("@/lib/auth", () => ({ requireRole: vi.fn() }));
 
 import { POST } from "@/app/api/upload/image/route";
-import { getSession } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
 
 function makeJpegBuffer(): Buffer {
   const b = Buffer.alloc(16);
@@ -36,16 +35,17 @@ function makeRequest(fd: FormData): Request {
 
 describe("POST /api/upload/image", () => {
   beforeEach(() => {
-    vi.mocked(getSession).mockResolvedValue({
-      user: { id: "user-1", role: "STAFF" },
-    } as any);
+    vi.mocked(requireRole).mockReset().mockResolvedValue({ user: { id: "user-1" } } as any);
   });
 
-  it("returns 401 when not authenticated", async () => {
-    vi.mocked(getSession).mockResolvedValueOnce(null);
-    const fd = makeFormData(makeJpegBuffer(), "image/jpeg");
-    const res = await POST(makeRequest(fd) as any);
-    expect(res.status).toBe(401);
+  it.each([
+    [401, new UnauthorizedError()],
+    [403, new ForbiddenError()],
+  ])("answers %i to somebody who may not upload", async (status, refusal) => {
+    vi.mocked(requireRole).mockRejectedValueOnce(refusal);
+    const res = await POST(makeRequest(makeFormData(makeJpegBuffer(), "image/jpeg")) as any);
+    expect(res.status).toBe(status);
+    expect(requireRole).toHaveBeenCalledWith("STAFF");
   });
 
   it("returns 400 when no file is provided", async () => {

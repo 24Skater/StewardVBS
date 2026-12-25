@@ -7,10 +7,12 @@ import { ValidationError } from "@/lib/errors";
 import ConfirmButton from "@/components/ConfirmButton";
 import { GraduationCap, ArrowLeft } from "lucide-react";
 import { requireOrgId } from "@/lib/org-resolve";
+import { validateId } from "@/lib/resource-access";
 
 async function assignTeacher(studentId: number, formData: FormData) {
   "use server";
   await requireRole("STAFF");
+  studentId = validateId(studentId, "Student");
 
   const teacherIdInput = formData.get("teacherId")?.toString();
   const teacherId = teacherIdInput ? Number(teacherIdInput) : null;
@@ -47,6 +49,8 @@ async function assignTeacher(studentId: number, formData: FormData) {
 async function unassignTeacher(assignmentId: number, studentId: number) {
   "use server";
   await requireRole("STAFF");
+  assignmentId = validateId(assignmentId, "Assignment");
+  studentId = validateId(studentId, "Student");
 
   await prisma.studentTeacher.delete({
     where: { id: assignmentId },

@@ -7,10 +7,12 @@ import { ValidationError } from "@/lib/errors";
 import { auditLog } from "@/lib/audit-log";
 import ImageUpload from "@/components/ImageUpload";
 import { ArrowLeft } from "lucide-react";
+import { validateId } from "@/lib/resource-access";
 
 async function updateTeacher(teacherId: number, formData: FormData) {
   "use server";
   const session = await requireRole("ADMIN");
+  teacherId = validateId(teacherId, "Teacher");
 
   const name = formData.get("name")?.toString().trim();
   const email = formData.get("email")?.toString().trim() || null;

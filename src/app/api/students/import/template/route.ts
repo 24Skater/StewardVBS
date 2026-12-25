@@ -1,4 +1,5 @@
 import { requireRole } from "@/lib/auth";
+import { errorResponse } from "@/lib/error-response";
 import { NextResponse } from "next/server";
 
 const TEMPLATE_HEADERS = [
@@ -36,7 +37,11 @@ const EXAMPLE_ROW = [
 ];
 
 export async function GET() {
-  await requireRole("STAFF");
+  try {
+    await requireRole("STAFF");
+  } catch (error) {
+    return errorResponse(error, "Could not make the template");
+  }
 
   const rows = [TEMPLATE_HEADERS, EXAMPLE_ROW];
   const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");

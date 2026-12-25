@@ -5,12 +5,15 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { ArrowLeft } from "lucide-react";
 import { requireOrgId } from "@/lib/org-resolve";
+import { validateId } from "@/lib/resource-access";
 
 type Props = { params: Promise<{ id: string }> };
 
 async function toggleEnrollment(studentId: number, eventId: number, enrolled: boolean) {
   "use server";
   await requireRole("STAFF");
+  studentId = validateId(studentId, "Student");
+  eventId = validateId(eventId, "Event");
 
   if (enrolled) {
     await prisma.studentEvent.deleteMany({ where: { studentId, eventId } });

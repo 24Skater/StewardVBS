@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { errorResponse } from "@/lib/error-response";
 import { logger } from "@/lib/logger";
 import {
   ALLOWED_IMAGE_TYPES,
@@ -26,10 +27,7 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getSession();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    await requireRole("STAFF");
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -107,9 +105,6 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     logger.error({ err: error }, "Upload error");
-    return NextResponse.json(
-      { error: "Failed to process upload" },
-      { status: 500 }
-    );
+    return errorResponse(error, "Failed to process upload");
   }
 }
