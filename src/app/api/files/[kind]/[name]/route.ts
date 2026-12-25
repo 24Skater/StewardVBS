@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/auth'
+import { requireRole } from '@/lib/auth'
+import { errorResponse } from '@/lib/error-response'
 import { currentOrgId } from '@/lib/org-resolve'
 import { getObject, isStorageConfigured } from '@/lib/storage/objects'
 import { isObjectKind, isSafeObjectName, objectKey } from '@/lib/storage/keys'
@@ -16,9 +17,9 @@ export const dynamic = 'force-dynamic'
  * :filename` has no authentication at all - inherited here as a lesson rather
  * than as a bug.
  *
- * Authenticated, because a child's photograph is not public. `requireAuth` also
- * refuses a revoked church, so a lapsed subscription stops serving photos along
- * with everything else.
+ * Staff only, because a child's photograph is not public and only staff pages
+ * show these pictures. `requireRole` also refuses a revoked church, so a lapsed
+ * subscription stops serving photos along with everything else.
  */
 export async function GET(
   _request: Request,
@@ -30,7 +31,11 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 })
   }
 
-  await requireAuth()
+  try {
+    await requireRole('STAFF')
+  } catch (error) {
+    return errorResponse(error, 'Could not load the picture')
+  }
 
   const orgId = await currentOrgId()
   if (!orgId) return NextResponse.json({ error: 'not_found' }, { status: 404 })

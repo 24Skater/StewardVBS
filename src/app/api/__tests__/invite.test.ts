@@ -41,8 +41,10 @@ vi.mock('@/lib/prisma', () => {
     return gone
   }
 
-  return {
-    prisma: {
+  const db: any = {
+      // Whoever invites here is an administrator: team.db.test.ts covers when not.
+      $transaction: async (work: (tx: unknown) => unknown) => work(db),
+      membership: { findFirst: async () => ({ id: 'm1' }) },
       user: { findUnique: account.findUnique },
       org: { findUnique: async ({ where }: any) => ORGS[where.id] },
       invitation: {
@@ -60,8 +62,8 @@ vi.mock('@/lib/prisma', () => {
             if (!remove(where).length) throw new Error('not found')
           }),
       },
-    },
   }
+  return { prisma: db }
 })
 vi.mock('@/lib/org-resolve', () => ({ requireOrgId: async () => state.orgId }))
 vi.mock('@/lib/auth', () => ({ requireRole }))

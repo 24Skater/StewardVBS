@@ -1,4 +1,5 @@
 import { requireRole } from "@/lib/auth";
+import { errorResponse } from "@/lib/error-response";
 import { prisma } from "@/lib/prisma";
 import { auditLog } from "@/lib/audit-log";
 import { NextRequest, NextResponse } from "next/server";
@@ -32,7 +33,12 @@ interface RowResult {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireRole("STAFF");
+  let session;
+  try {
+    session = await requireRole("STAFF");
+  } catch (error) {
+    return errorResponse(error, "Import failed");
+  }
 
   const formData = await req.formData();
   const file = formData.get("file");

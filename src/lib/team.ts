@@ -9,6 +9,17 @@ const BUSY = 'The team was changed at the same moment. Check the list and try ag
 const GONE = 'That person is not on your team any more.'
 
 /**
+ * Whether the database gave up on a transaction: to keep it serializable
+ * (P2034) or because it ran out of time (P2028). Trying again is the remedy.
+ */
+export const gaveUp = (error: unknown) => ['P2034', 'P2028'].includes((error as { code?: string }).code ?? '')
+
+/** A caller chooses the value: `{ "not": "x" }` in a query matches every other person. */
+function mustBeId(userId: unknown) {
+  if (typeof userId !== 'string') throw new ValidationError(GONE)
+}
+
+/**
  * A server action that throws shows an error page with the message removed, so a
  * refusal is handed back as the sentence to show.
  */
@@ -18,8 +29,7 @@ export async function sentenceIfRefused(change: () => Promise<void>): Promise<st
   } catch (error) {
     if (error instanceof UnauthorizedError || error instanceof ForbiddenError) return NOT_ADMIN
     if (error instanceof AppError) return error.message
-    // Prisma's code for a transaction the database stopped to keep it serializable.
-    if ((error as { code?: string }).code === 'P2034') return BUSY
+    if (gaveUp(error)) return BUSY
     throw error
   }
 }
@@ -52,6 +62,7 @@ function asAdmin<T>(actorId: string, userId: string, work: (tx: Change, member: 
 type Member = { id: string; role: string; user: { email: string } }
 
 export async function changeRole(actorId: string, userId: string, role: UserRole) {
+  mustBeId(userId)
   if (userId === actorId && role !== 'ADMIN') {
     throw new ValidationError('You cannot remove your own admin role.')
   }
@@ -80,6 +91,7 @@ export async function changeRole(actorId: string, userId: string, role: UserRole
  * the person go too, or they could let them back in.
  */
 export async function removeMember(actorId: string, userId: string) {
+  mustBeId(userId)
   if (userId === actorId) throw new ValidationError('You cannot remove yourself.')
   const removed = await asAdmin(actorId, userId, async (tx, member) => {
     await tx.membership.delete({ where: { id: member.id } })

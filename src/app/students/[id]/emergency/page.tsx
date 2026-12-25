@@ -7,10 +7,12 @@ import { ValidationError } from "@/lib/errors";
 import ConfirmButton from "@/components/ConfirmButton";
 import { ArrowLeft, AlertTriangle, ShieldAlert, Phone, Smartphone } from "lucide-react";
 import { requireOrgId } from "@/lib/org-resolve";
+import { validateId } from "@/lib/resource-access";
 
 async function addEmergencyContact(studentId: number, formData: FormData) {
   "use server";
   await requireRole("STAFF");
+  studentId = validateId(studentId, "Student");
 
   const name = formData.get("name")?.toString().trim();
   const relationship = formData.get("relationship")?.toString().trim() || null;
@@ -45,6 +47,8 @@ async function addEmergencyContact(studentId: number, formData: FormData) {
 async function deleteEmergencyContact(contactId: number, studentId: number) {
   "use server";
   await requireRole("STAFF");
+  contactId = validateId(contactId, "Contact");
+  studentId = validateId(studentId, "Student");
 
   await prisma.studentEmergencyContact.delete({
     where: { id: contactId },

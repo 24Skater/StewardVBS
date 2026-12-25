@@ -8,7 +8,7 @@ const { needsSetup, transaction, findUnique } = vi.hoisted(() => ({
 
 vi.mock('@/lib/setup', () => ({ needsSetup }))
 vi.mock('@/lib/prisma', () => ({ prisma: { user: { findUnique } } }))
-vi.mock('@/lib/prisma-unscoped', () => ({ unscopedPrisma: { $transaction: transaction } }))
+vi.mock('@/lib/prisma-unscoped', () => ({ unscopedPrisma: { $transaction: transaction, membership: { count: async () => 0 } } }))
 
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/setup/route'

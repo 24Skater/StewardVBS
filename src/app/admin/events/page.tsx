@@ -3,10 +3,12 @@ import { getActiveEvent } from "@/lib/event";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
+import { validateId } from "@/lib/resource-access";
 
 async function setActiveEvent(eventId: number) {
   "use server";
   await requireRole("ADMIN");
+  eventId = validateId(eventId, "Event");
   // Set all events to inactive
   await prisma.event.updateMany({
     data: { isActive: false },
