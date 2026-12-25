@@ -73,6 +73,11 @@ const guarded = (name: RegExp) => files.filter((file) => name.test(file) && !PUB
 const pages = guarded(/^app\/(.*\/)?page\.tsx$/)
 const routes = guarded(/^app\/(.*\/)?route\.ts$/)
 const isAdmin = (file: string) => /^app\/(api\/)?admin\//.test(file)
+// A Viewer gets the dashboard and nothing else.
+const isForViewers = (file: string) => file === 'app/dashboard/page.tsx'
+const expectRole = (file: string) => {
+  if (!isForViewers(file)) expect(asked).toHaveBeenCalledWith(isAdmin(file) ? 'ADMIN' : 'STAFF')
+}
 const load = (file: string) => import(/* @vite-ignore */ path.join(SRC, file))
 const params = () => Promise.resolve({ id: '1', kind: 'students', name: 'a.jpg' })
 
@@ -89,7 +94,7 @@ describe('a page', () => {
     const { default: Page } = await load(file)
     const props = { params: params(), searchParams: Promise.resolve({}) }
     await expect((async () => Page(props))()).rejects.toThrow('no role')
-    if (isAdmin(file)) expect(asked).toHaveBeenCalledWith('ADMIN')
+    expectRole(file)
   })
 })
 
@@ -107,7 +112,7 @@ describe('a route', () => {
       const request = new NextRequest('http://localhost/x?id=1', { method })
       const response: Response = await route[method](request, { params: params() })
       expect(response.status, method).toBe(401)
-      if (isAdmin(file)) expect(asked).toHaveBeenCalledWith('ADMIN')
+      expectRole(file)
     }
   })
 })
@@ -137,7 +142,7 @@ describe('a server action', () => {
       : opening(source, /^\s+['"]use server['"];?/gm)
 
     expect(bodies.length).toBeGreaterThan(0)
-    const role = isAdmin(file) ? '"ADMIN"' : ''
+    const role = isAdmin(file) ? '"ADMIN"' : '"(STAFF|ADMIN)"'
     for (const body of bodies) {
       expect(body).toMatch(
         new RegExp(`^(return sentenceIfRefused\\(async \\(\\) => \\{ )?(const \\w+ = )?await requireRole\\(${role}`),

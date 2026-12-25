@@ -2,6 +2,7 @@ import 'server-only'
 import { auditLog } from './audit-log'
 import type { UserRole } from './constants'
 import { AppError, ForbiddenError, UnauthorizedError, ValidationError } from './errors'
+import { requireOrgId } from './org-resolve'
 import { prisma } from './prisma'
 
 const NOT_ADMIN = 'You are no longer an administrator, so nothing was changed.'
@@ -9,8 +10,8 @@ const BUSY = 'The team was changed at the same moment. Check the list and try ag
 const GONE = 'That person is not on your team any more.'
 
 /**
- * Whether the database gave up on a transaction: to keep it serializable
- * (P2034) or because it ran out of time (P2028). Trying again is the remedy.
+ * Whether the database gave up on a transaction: over a conflict (P2034) or
+ * because it ran out of time (P2028). Trying again is the remedy.
  */
 export const gaveUp = (error: unknown) => ['P2034', 'P2028'].includes((error as { code?: string }).code ?? '')
 
@@ -37,26 +38,32 @@ export async function sentenceIfRefused(change: () => Promise<void>): Promise<st
 type Change = Parameters<Extract<Parameters<typeof prisma.$transaction>[0], (tx: never) => unknown>>[0]
 
 /**
- * The person changing the team must still be an administrator when it changes.
- * Serializable, because two who remove each other would both pass that check and
- * leave none, which reopens /setup to anybody.
+ * Lets one change to a church's team, or one invitation, happen at a time. First
+ * in the transaction, whose end releases it, so what is read after it is current.
  */
-function asAdmin<T>(actorId: string, userId: string, work: (tx: Change, member: Member) => Promise<T>) {
-  return prisma.$transaction(
-    async (tx) => {
-      if (!(await tx.membership.findFirst({ where: { userId: actorId, role: 'ADMIN' } }))) {
-        throw new ForbiddenError()
-      }
-      // Scoped to this church, so an admin here cannot touch a role at another.
-      const member = await tx.membership.findFirst({
-        where: { userId },
-        select: { id: true, role: true, user: { select: { email: true } } },
-      })
-      if (!member) throw new ValidationError(GONE)
-      return work(tx, member)
-    },
-    { isolationLevel: 'Serializable' },
-  )
+export const lockTeam = (tx: Pick<Change, '$executeRaw'>, orgId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`team:${orgId}`}))`
+
+/**
+ * The person changing the team must still be an administrator when it changes.
+ * Under the lock, because two who remove each other would both pass that check
+ * and leave none, which reopens /setup to anybody.
+ */
+async function asAdmin<T>(actorId: string, userId: string, work: (tx: Change, member: Member) => Promise<T>) {
+  const orgId = await requireOrgId()
+  return prisma.$transaction(async (tx) => {
+    await lockTeam(tx, orgId)
+    if (!(await tx.membership.findFirst({ where: { userId: actorId, role: 'ADMIN' } }))) {
+      throw new ForbiddenError()
+    }
+    // Scoped to this church, so an admin here cannot touch a role at another.
+    const member = await tx.membership.findFirst({
+      where: { userId },
+      select: { id: true, role: true, user: { select: { email: true } } },
+    })
+    if (!member) throw new ValidationError(GONE)
+    return work(tx, member)
+  })
 }
 
 type Member = { id: string; role: string; user: { email: string } }

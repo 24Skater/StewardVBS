@@ -44,6 +44,7 @@ vi.mock('@/lib/prisma', () => {
   const db: any = {
       // Whoever invites here is an administrator: team.db.test.ts covers when not.
       $transaction: async (work: (tx: unknown) => unknown) => work(db),
+      $executeRaw: async () => 1, // the team's lock
       membership: { findFirst: async () => ({ id: 'm1' }) },
       user: { findUnique: account.findUnique },
       org: { findUnique: async ({ where }: any) => ORGS[where.id] },

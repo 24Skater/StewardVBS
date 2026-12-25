@@ -154,8 +154,22 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('an administrator’s invitation
           createInvitation('more@example.org', 'ADMIN', bo.id),
         ]),
       )
-      const changed = (await db.membership.count({ where: { orgId: here.orgId, role: 'ADMIN' } })) === 1
-      if (changed) expect(await sentBy(bo.id)).toBe(0)
+      // Sending must not hold the change off either.
+      expect(await db.membership.count({ where: { orgId: here.orgId, role: 'ADMIN' } })).toBe(1)
+      expect(await sentBy(bo.id)).toBe(0)
+    }
+  })
+
+  it('goes out when another administrator sends one at the same moment', async () => {
+    for (let round = 0; round < 8; round++) {
+      const { here, ada, bo } = await church()
+      await runInOrg(here, () =>
+        Promise.all([
+          createInvitation('one@example.org', 'STAFF', ada.id),
+          createInvitation('two@example.org', 'STAFF', bo.id),
+        ]),
+      )
+      expect([await sentBy(ada.id), await sentBy(bo.id)]).toEqual([1, 1])
     }
   })
 
