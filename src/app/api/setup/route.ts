@@ -68,6 +68,12 @@ export async function POST(request: NextRequest) {
     // church has nothing to administer. Run outside any church scope, because
     // on a fresh install there is not yet a church to be inside.
     const { user, org } = await unscopedPrisma.$transaction(async (tx) => {
+      // Asked again here, and serializable, so of several first setups sent at
+      // once only one makes an administrator.
+      if (await tx.membership.count({ where: { role: "ADMIN" } })) {
+        throw new Error("Setup has already been completed");
+      }
+
       const org =
         (await tx.org.findFirst()) ??
         (await tx.org.create({
@@ -92,7 +98,7 @@ export async function POST(request: NextRequest) {
       });
 
       return { user, org };
-    });
+    }, { isolationLevel: "Serializable" });
 
     console.log(`[Setup] First admin account created: ${email}`);
 

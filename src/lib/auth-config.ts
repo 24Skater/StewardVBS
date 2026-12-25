@@ -14,7 +14,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { roleInCurrentOrg } from "@/lib/membership";
 import { redirectTarget, sendMagicLink } from "@/lib/magic-link";
-import { joinFromInvitation } from "@/lib/join-church";
+import { joinFromInvitation, mayComeIn } from "@/lib/join-church";
 import { isForeignLogin, wasLinkedWithAddress } from "@/lib/linked-login";
 import { mailErrorFields } from "@/lib/mail";
 import { UserRole, SESSION_MAX_AGE_SEC, SESSION_UPDATE_AGE_SEC } from "@/lib/constants";
@@ -34,6 +34,8 @@ import {
  * callback can never disagree about whether SSO exists.
  */
 const sso = ssoConfig();
+
+const INVITATION_NEEDED_PATH = "/auth/invitation-needed";
 
 /**
  * Email and password.
@@ -195,6 +197,12 @@ export const authOptions = {
         return false;
       }
 
+      // Not while a link is only being asked for: that answer is the same for
+      // every address. Passwords are checked for membership in authorize().
+      if (!email?.verificationRequest && account && account.provider !== "credentials") {
+        if (!(await mayComeIn(user.email, account))) return INVITATION_NEEDED_PATH;
+      }
+
       // Magic link lockout check
       if (email?.verificationRequest && user.email) {
         if (await isAccountLocked(user.email)) {
@@ -277,7 +285,7 @@ export const authOptions = {
         // finds no membership and is rejected rather than quietly downgraded.
         const role = await roleInCurrentOrg(token.id);
         if (!role) {
-          return { ...session, user: null, expires: new Date(0).toISOString() };
+          return { ...session, user: null, noMembership: true, expires: new Date(0).toISOString() };
         }
 
         session.user.id = token.id;

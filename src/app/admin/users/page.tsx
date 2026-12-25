@@ -2,83 +2,39 @@ import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
-import { UserRole } from "@/lib/constants";
+import { UserRole, USER_ROLES } from "@/lib/constants";
+import { changeRole, removeMember, sentenceIfRefused } from "@/lib/team";
 import { ValidationError } from "@/lib/errors";
-import { auditLog } from "@/lib/audit-log";
 import RoleSelect from "@/components/RoleSelect";
+import ConfirmButton from "@/components/ConfirmButton";
 
 async function updateUserRole(formData: FormData) {
   "use server";
-  const session = await requireRole("ADMIN");
+  return sentenceIfRefused(async () => {
+    const session = await requireRole("ADMIN");
 
-  const userId = formData.get("userId")?.toString();
-  const role = formData.get("role")?.toString();
-
-  if (!userId) {
-    throw new ValidationError("User ID required");
-  }
-  
-  // Validate role
-  if (!role || !["ADMIN", "STAFF", "VIEWER"].includes(role)) {
-    throw new ValidationError("Invalid role specified");
-  }
-
-  // Scoped to this church, so an admin here cannot change a role at another.
-  const targetMembership = await prisma.membership.findFirst({
-    where: { userId },
-    select: { id: true, role: true, user: { select: { id: true, email: true } } },
-  });
-
-  if (!targetMembership) {
-    throw new ValidationError("User not found");
-  }
-
-  const targetUser = { ...targetMembership.user, role: targetMembership.role };
-
-  // Prevent self-demotion (admin cannot remove their own admin role)
-  if (userId === session.user.id && role !== "ADMIN") {
-    throw new ValidationError("You cannot remove your own admin role");
-  }
-
-  // Prevent removing last admin
-  if (targetUser.role === "ADMIN" && role !== "ADMIN") {
-    const adminCount = await prisma.membership.count({
-      where: { role: "ADMIN" },
-    });
-    if (adminCount <= 1) {
-      throw new ValidationError("Cannot remove the last admin user");
+    const userId = formData.get("userId")?.toString();
+    const role = formData.get("role")?.toString();
+    if (!userId || !USER_ROLES.includes(role as UserRole)) {
+      throw new ValidationError("That change was not understood. Try again.");
     }
-  }
 
-  await prisma.membership.update({
-    where: { id: targetMembership.id },
-    data: { role: role as UserRole },
+    await changeRole(session.user.id, userId, role as UserRole);
+    revalidatePath("/admin/users");
   });
+}
 
-  // The role lives on the membership now, but the session that caches it hangs
-  // off the login, so the bump still belongs on the user.
-  await prisma.user.update({
-    where: { id: userId },
-    data: { sessionVersion: { increment: 1 } },
+async function removeUser(userId: string) {
+  "use server";
+  return sentenceIfRefused(async () => {
+    const session = await requireRole("ADMIN");
+    await removeMember(session.user.id, userId);
+    revalidatePath("/admin/users");
   });
-
-  // Audit log
-  await auditLog({
-    userId: session.user.id,
-    action: "USER_ROLE_CHANGED",
-    resourceType: "User",
-    resourceId: userId,
-    details: {
-      targetUserEmail: targetUser.email,
-      oldRole: targetUser.role,
-      newRole: role,
-    },
-  });
-
-  revalidatePath("/admin/users");
 }
 
 export default async function UsersPage() {
+  const session = await requireRole("ADMIN");
   // Memberships, not users. `user.findMany()` is unscoped by design — a login
   // is global — so listing users directly would show this church every other
   // church's staff. The membership is the church-shaped half, and the guard
@@ -116,7 +72,7 @@ export default async function UsersPage() {
         </Link>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
+      <div className="overflow-x-auto rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
         <table className="min-w-full divide-y divide-[var(--st-border)]">
           <thead className="bg-[var(--st-bg)]">
             <tr>
@@ -173,14 +129,23 @@ export default async function UsersPage() {
                   {new Date(user.createdAt).toLocaleDateString()}
                 </td>
                 <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
-                  <span className="text-[var(--st-muted)]">—</span>
+                  {user.id === session.user.id ? (
+                    <span className="text-[var(--st-muted)]">—</span>
+                  ) : (
+                    <ConfirmButton
+                      action={removeUser.bind(null, user.id)}
+                      confirmMessage={`Remove ${user.email}? They lose access at once, and unused invitations to them or sent by them are cancelled. You can invite them again.`}
+                    >
+                      Remove<span className="sr-only"> {user.email}</span>
+                    </ConfirmButton>
+                  )}
                 </td>
               </tr>
             ))}
             {users.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-6 py-8 text-center text-sm text-[var(--st-muted)]">
-                  No users yet. Users will be created automatically when they sign in.
+                  No users yet. Use Invite User to add one.
                 </td>
               </tr>
             )}
@@ -190,8 +155,8 @@ export default async function UsersPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
         <p className="text-sm text-blue-800">
-          <strong>Note:</strong> Users are created automatically when they sign in. Use the 
-          &quot;Invite User&quot; button to send an invitation with a pre-assigned role.
+          <strong>Note:</strong> Accounts are by invitation only. Use the &quot;Invite User&quot;
+          button, and remove anybody you do not recognise.
         </p>
       </div>
     </div>

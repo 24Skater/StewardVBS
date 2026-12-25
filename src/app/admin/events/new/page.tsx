@@ -79,7 +79,8 @@ async function createEvent(formData: FormData) {
   redirect("/admin/events");
 }
 
-export default function NewEventPage() {
+export default async function NewEventPage() {
+  await requireRole("ADMIN");
   const currentYear = new Date().getFullYear();
 
   return (

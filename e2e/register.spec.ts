@@ -1,32 +1,66 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
+import { TEST_ADMIN_EMAIL } from "./helpers/auth";
+
+/** An invitation as an administrator would make it, and the page its link opens. */
+async function openInvitation(page: Page) {
+  const prisma = new PrismaClient({
+    datasourceUrl: process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL,
+  });
+  const token = `e2e-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const { userId, orgId } = await prisma.membership.findFirstOrThrow({
+      where: { user: { email: TEST_ADMIN_EMAIL } },
+    });
+    await prisma.invitation.create({
+      data: {
+        orgId,
+        token,
+        email: `${token}@example.org`,
+        role: "VIEWER",
+        invitedBy: userId,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+  await page.goto(`/auth/register?token=${token}`);
+}
+
+async function submit(page: Page, password: string) {
+  await page.fill("#password", password);
+  await page.fill("#confirmPassword", password);
+  await page.getByRole("button", { name: "Create account" }).click();
+}
 
 test.describe("Registration flow", () => {
-  test("renders the register form", async ({ page }) => {
+  test("without an invitation, says to ask an administrator", async ({ page }) => {
     await page.goto("/auth/register");
+    await expect(page).toHaveURL(/invitation-needed/);
+    await expect(page.getByRole("heading", { name: "You need an invitation" })).toBeVisible();
+    await expect(page.locator('input[name="password"]')).toHaveCount(0);
+  });
+
+  test("renders the register form for an invitation", async ({ page }) => {
+    await openInvitation(page);
     await expect(page.locator('input[name="email"]')).toBeVisible();
-    await expect(page.locator('input[name="password"]')).toBeVisible();
-    await expect(page.locator('button[type="submit"]')).toBeVisible();
+    await expect(page.locator("#password")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   });
 
   test("shows validation error for weak password", async ({ page }) => {
-    await page.goto("/auth/register");
-    await page.fill('input[name="email"]', "test@example.com");
-    await page.fill('input[name="password"]', "weak");
-    await page.click('button[type="submit"]');
-    // Should show some form of error feedback
-    await expect(page.locator("body")).toContainText(/password|invalid/i, {
-      timeout: 5_000,
-    });
+    await openInvitation(page);
+    await submit(page, "weakpassword");
+    await expect(page.getByText(/must contain uppercase/i)).toBeVisible();
   });
 
-  test("shows error for invalid email", async ({ page }) => {
-    await page.goto("/auth/register");
-    await page.fill('input[name="email"]', "not-an-email");
-    await page.fill('input[name="password"]', "StrongPass1");
-    await page.click('button[type="submit"]');
-    await expect(page.locator("body")).toContainText(/email|invalid/i, {
-      timeout: 5_000,
+  test("shows error for invalid email", async ({ request }) => {
+    const res = await request.post("/api/auth/register", {
+      data: { email: "not-an-email", password: "StrongPass1" },
     });
+    expect(res.status()).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain("Invalid email address");
   });
 
   test("rate limiting returns 429 after 10 rapid API requests", async ({

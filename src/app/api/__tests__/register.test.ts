@@ -9,6 +9,7 @@ vi.mock("@/lib/prisma", () => ({
       create: vi.fn(),
     },
     membership: { create: vi.fn() },
+    invitation: { updateMany: vi.fn() },
     $transaction: mockTransaction,
   },
 }));
@@ -22,7 +23,6 @@ vi.mock("@/lib/org-resolve", () => ({
 vi.mock("@/lib/audit-log", () => ({ auditLog: vi.fn() }));
 vi.mock("@/lib/invitations", () => ({
   validateInvitation: vi.fn().mockResolvedValue(null),
-  markInvitationUsed: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ success: true, remaining: 9, resetAt: Date.now() + 60_000 }),
@@ -33,6 +33,7 @@ import { POST } from "@/app/api/auth/register/route";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { currentOrgId } from "@/lib/org-resolve";
+import { validateInvitation } from "@/lib/invitations";
 
 function makeRequest(body: unknown) {
   return new Request("http://localhost/api/auth/register", {
@@ -47,7 +48,11 @@ describe("POST /api/auth/register", () => {
     // Call history, not implementations — every test below re-establishes those.
     vi.clearAllMocks();
     vi.mocked(currentOrgId).mockResolvedValue("org-test");
+    vi.mocked(validateInvitation).mockImplementation(async (token) =>
+      token === "good" ? ({ email: "alice@example.com", role: "STAFF", token } as any) : null
+    );
     vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.invitation.updateMany).mockResolvedValue({ count: 1 });
     vi.mocked(prisma.user.create).mockResolvedValue({
       id: "user-1",
       email: "alice@example.com",
@@ -67,6 +72,7 @@ describe("POST /api/auth/register", () => {
     const res = await POST(makeRequest({
       email: "alice@example.com",
       password: "StrongPass1",
+      inviteToken: "good",
     }));
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -107,11 +113,65 @@ describe("POST /api/auth/register", () => {
 
   it("returns 400 (generic) when email already exists", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ id: "existing" } as any);
-    const res = await POST(makeRequest({ email: "existing@example.com", password: "StrongPass1" }));
+    const res = await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
     expect(res.status).toBe(400);
     // Should NOT reveal whether user exists
     const body = await res.json();
     expect(body.error).not.toMatch(/already exist|found/i);
+  });
+
+  it.each([
+    ["no token", undefined],
+    ["a token that is no longer good", "old"],
+  ])("refuses %s, with one answer whatever the address", async (_name, inviteToken) => {
+    const answer = async () => {
+      const res = await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken }));
+      return [res.status, (await res.json()).error];
+    };
+    const unknown = await answer();
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "existing" } as any);
+
+    expect(unknown).toEqual([403, expect.stringMatching(/invitation/i)]);
+    expect(await answer()).toEqual(unknown);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.membership.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the form's empty name, which it calls optional", async () => {
+    const res = await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", name: "", inviteToken: "good" }));
+    expect(res.status).toBe(200);
+    expect(prisma.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ name: null }) })
+    );
+  });
+
+  it("refuses an invitation used for another address", async () => {
+    const res = await POST(makeRequest({ email: "bob@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(res.status).toBe(400);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it("gives the role the invitation names, in the church asked at", async () => {
+    await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(prisma.membership.create).toHaveBeenCalledWith({
+      data: { userId: "user-1", orgId: "org-test", role: "STAFF" },
+    });
+  });
+
+  it("claims the invitation before making the account", async () => {
+    await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(prisma.invitation.updateMany).toHaveBeenCalledWith({
+      where: { token: "good", usedAt: null, expiresAt: { gt: expect.any(Date) } },
+      data: { usedAt: expect.any(Date) },
+    });
+  });
+
+  it("makes no account when the invitation is cancelled during registration", async () => {
+    vi.mocked(prisma.invitation.updateMany).mockResolvedValueOnce({ count: 0 });
+    const res = await POST(makeRequest({ email: "alice@example.com", password: "StrongPass1", inviteToken: "good" }));
+    expect(res.status).toBe(403);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.membership.create).not.toHaveBeenCalled();
   });
 
   it("returns 429 when rate limit exceeded", async () => {
@@ -127,7 +187,7 @@ describe("POST /api/auth/register", () => {
   });
 
   it("normalizes email to lowercase", async () => {
-    const res = await POST(makeRequest({ email: "ALICE@EXAMPLE.COM", password: "StrongPass1" }));
+    const res = await POST(makeRequest({ email: "ALICE@EXAMPLE.COM", password: "StrongPass1", inviteToken: "good" }));
     expect(res.status).toBe(200);
     expect(prisma.user.create).toHaveBeenCalledWith(
       expect.objectContaining({

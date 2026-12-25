@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { auditLog } from "@/lib/audit-log";
-import { validateInvitation, markInvitationUsed } from "@/lib/invitations";
+import { validateInvitation } from "@/lib/invitations";
 import { BCRYPT_ROUNDS } from "@/lib/constants";
 import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
@@ -13,6 +13,8 @@ import { isLocalPasswordLoginAllowed } from "@/lib/sso";
 const REGISTER_WINDOW_MS = 15 * 60 * 1000;
 const REGISTER_MAX_REQUESTS = 10;
 
+const NEED_INVITATION = "You need an invitation. Ask an administrator for a new one.";
+
 const registerSchema = z.object({
   email: z.string().email("Invalid email address"),
   password: z
@@ -21,7 +23,7 @@ const registerSchema = z.object({
     .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
       message: "Password must contain uppercase, lowercase, and a number",
     }),
-  name: z.string().min(1).max(100).optional(),
+  name: z.string().max(100).optional(),
   inviteToken: z.string().optional(),
 });
 
@@ -74,6 +76,23 @@ export async function POST(req: Request) {
     const { email, password, name, inviteToken } = result.data;
     const normalizedEmail = email.toLowerCase();
 
+    // Before anything that looks the address up: without an invitation the
+    // answer must be the same whether or not it has an account.
+    const invitation = inviteToken ? await validateInvitation(inviteToken) : null;
+    if (!invitation) {
+      return NextResponse.json(
+        { error: NEED_INVITATION },
+        { status: 403 }
+      );
+    }
+    if (invitation.email !== normalizedEmail) {
+      return NextResponse.json(
+        { error: "This invitation is for a different email address." },
+        { status: 400 }
+      );
+    }
+    const assignedRole = invitation.role;
+
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -87,24 +106,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Check for valid invitation token
-    let assignedRole: "ADMIN" | "STAFF" | "VIEWER" = "VIEWER";
-    let invitation = null;
-
-    if (inviteToken) {
-      invitation = await validateInvitation(inviteToken);
-      if (invitation) {
-        // Verify the invitation email matches
-        if (invitation.email !== normalizedEmail) {
-          return NextResponse.json(
-            { error: "This invitation is for a different email address." },
-            { status: 400 }
-          );
-        }
-        assignedRole = invitation.role;
-      }
-    }
-
     // Hash password with bcrypt (12 rounds as specified in requirements)
     const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
@@ -112,6 +113,14 @@ export async function POST(req: Request) {
     // in one transaction, because a login with no membership can sign in
     // nowhere and would be a dead account.
     const user = await prisma.$transaction(async (tx) => {
+      // Claimed before anything is made: it may have been cancelled, or have
+      // run out, since it was read.
+      const claimed = await tx.invitation.updateMany({
+        where: { token: invitation.token, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      if (!claimed.count) return null;
+
       const created = await tx.user.create({
         data: {
           email: normalizedEmail,
@@ -128,9 +137,8 @@ export async function POST(req: Request) {
       return created;
     });
 
-    // Mark invitation as used if applicable
-    if (invitation) {
-      await markInvitationUsed(invitation.token);
+    if (!user) {
+      return NextResponse.json({ error: NEED_INVITATION }, { status: 403 });
     }
 
     // Audit log the registration
@@ -143,7 +151,7 @@ export async function POST(req: Request) {
         method: "credentials_register",
         email: normalizedEmail,
         role: assignedRole,
-        invitedBy: invitation?.invitedBy || null,
+        invitedBy: invitation.invitedBy,
       },
     });
 

@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 interface RoleSelectProps {
   userId: string;
   userEmail: string;
   currentRole: string;
   roleColors: Record<string, string>;
-  updateAction: (formData: FormData) => Promise<void>;
+  updateAction: (formData: FormData) => Promise<string | undefined>;
 }
 
 export default function RoleSelect({
@@ -19,6 +19,7 @@ export default function RoleSelect({
 }: RoleSelectProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
+  const [refusal, setRefusal] = useState("");
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newRole = e.target.value;
@@ -33,7 +34,11 @@ export default function RoleSelect({
   };
 
   return (
-    <form ref={formRef} action={updateAction} className="inline">
+    <form
+      ref={formRef}
+      action={async (formData) => setRefusal((await updateAction(formData)) || "")}
+      className="inline"
+    >
       <input type="hidden" name="userId" value={userId} />
       <select
         ref={selectRef}
@@ -48,6 +53,11 @@ export default function RoleSelect({
         <option value="STAFF">STAFF</option>
         <option value="VIEWER">VIEWER</option>
       </select>
+      {refusal && (
+        <span role="alert" className="block whitespace-normal text-red-700">
+          {refusal}
+        </span>
+      )}
     </form>
   );
 }

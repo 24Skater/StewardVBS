@@ -6,31 +6,18 @@ const OUT_DIR = path.join(process.cwd(), "docs", "screenshots");
 const EMAIL = "e2e-admin@vbs-test.local";
 const PASSWORD = "TestAdmin1!";
 
+// Refused once the install has an admin; sign in with that one then.
 async function ensureAdminUser() {
-  const res = await fetch(`${BASE_URL}/api/auth/register`, {
+  const res = await fetch(`${BASE_URL}/api/setup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: EMAIL, password: PASSWORD, name: "Admin" }),
   });
-  console.log("Register:", res.status);
-}
-
-async function upgradeRole() {
-  const { spawnSync } = await import("child_process");
-  spawnSync(
-    "docker",
-    [
-      "exec", "vbs-app-db-1",
-      "psql", "-U", "postgres", "-d", "vbsdb", "-c",
-      `UPDATE "User" SET role = 'ADMIN' WHERE email = '${EMAIL}'`,
-    ],
-    { encoding: "utf8" }
-  );
+  console.log("Setup:", res.status);
 }
 
 async function main() {
   await ensureAdminUser();
-  await upgradeRole();
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({

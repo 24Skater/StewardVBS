@@ -2,9 +2,11 @@ import { prisma } from "@/lib/prisma";
 import { getActiveEvent } from "@/lib/event";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
+import { requireRole } from "@/lib/auth";
 
 async function setActiveEvent(eventId: number) {
   "use server";
+  await requireRole("ADMIN");
   // Set all events to inactive
   await prisma.event.updateMany({
     data: { isActive: false },
@@ -19,6 +21,7 @@ async function setActiveEvent(eventId: number) {
 }
 
 export default async function EventsPage() {
+  await requireRole("ADMIN");
   const events = await prisma.event.findMany({
     orderBy: { year: "desc" },
     include: {

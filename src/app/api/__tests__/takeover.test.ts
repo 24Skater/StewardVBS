@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import bcrypt from 'bcryptjs'
 
 /** A small database with memory, so one test can walk an attack from end to end. */
 const { db, church, store } = vi.hoisted(() => {
@@ -121,7 +122,9 @@ beforeEach(() => {
 
 describe('a stranger who registered somebody else’s address first', () => {
   it('gets nothing when that person is later invited and uses a sign-in link', async () => {
-    expect((await register(post({ email: EMAIL, password: PASSWORD }))).status).toBe(200)
+    // Made while registration was still open to anybody.
+    store.users.push({ id: 'u1', email: EMAIL, password: bcrypt.hashSync(PASSWORD, 4), sessionVersion: 1 })
+    store.memberships.push({ orgId: 'org-a', userId: 'u1', role: 'VIEWER' })
 
     church.orgId = 'org-b'
     inviteAtB()
@@ -210,6 +213,11 @@ describe('joining by signing in', () => {
 })
 
 describe('a sign-in from a provider', () => {
+  beforeEach(() => {
+    store.users.push({ id: 'u1', email: EMAIL, sessionVersion: 1 })
+    store.memberships.push({ orgId: 'org-a', userId: 'u1', role: 'STAFF' })
+  })
+
   const attempt = (provider: string, profile: object) =>
     authOptions.callbacks.signIn({
       user: { id: 'u1', email: EMAIL },
@@ -235,7 +243,7 @@ describe('a sign-in from a provider', () => {
         profile: { email: 'renamed@elsewhere.test', email_verified: true },
       })
     const linked = (id_token: string | null) =>
-      store.accounts.push({ provider, providerAccountId: 'sub-1', id_token })
+      store.accounts.push({ userId: 'u1', provider, providerAccountId: 'sub-1', id_token })
 
     it('gets in when the login was linked with the account’s own address', async () => {
       linked(idToken({ email: 'Pastor@B.test' }))
@@ -254,6 +262,114 @@ describe('a sign-in from a provider', () => {
     it('is refused when there is no linked login', async () => {
       await expect(changed()).resolves.toBe(false)
     })
+  })
+})
+
+describe('a first sign-in without an invitation', () => {
+  const ASK = '/auth/invitation-needed'
+  const PROVIDERS = ['email', 'google', 'auth0', 'microsoft-entra-id']
+  const attempt = (provider: string) =>
+    authOptions.callbacks.signIn({
+      user: { id: 'new', email: EMAIL },
+      account: { provider, providerAccountId: 'sub-9' },
+      profile: provider === 'email' ? undefined : { email: EMAIL, email_verified: true },
+    })
+  const account = (orgId: string) => {
+    store.users.push({ id: 'u1', email: EMAIL, sessionVersion: 1 })
+    store.memberships.push({ orgId, userId: 'u1', role: 'VIEWER' })
+  }
+  beforeEach(() => vi.stubEnv('AZURE_AD_TENANT_ID', '11111111-1111-1111-1111-111111111111'))
+
+  it.each(PROVIDERS)('by %s gets the page that says to ask, and no account', async (provider) => {
+    await expect(attempt(provider)).resolves.toBe(ASK)
+    expect(store.users).toEqual([])
+  })
+
+  it.each(PROVIDERS)('by %s gets the same page with an account at another church', async (provider) => {
+    account('org-b')
+    await expect(attempt(provider)).resolves.toBe(ASK)
+  })
+
+  it.each(PROVIDERS)('by %s goes on for a member', async (provider) => {
+    account('org-a')
+    await expect(attempt(provider)).resolves.toBe(true)
+  })
+
+  it.each(PROVIDERS)('by %s goes on for somebody invited here', async (provider) => {
+    church.orgId = 'org-b'
+    inviteAtB()
+    await expect(attempt(provider)).resolves.toBe(true)
+  })
+
+  it.each([
+    ['for another church', {}],
+    ['already used', { orgId: 'org-a', usedAt: new Date() }],
+    ['expired', { orgId: 'org-a', expiresAt: new Date(0) }],
+  ])('is not helped by an invitation %s', async (_name, change) => {
+    inviteAtB()
+    Object.assign(store.invitations[0], change)
+    await expect(attempt('email')).resolves.toBe(ASK)
+  })
+
+  it('is refused before there is a church, so setup can still use the address', async () => {
+    church.orgId = ''
+    await expect(attempt('email')).resolves.toBe(ASK)
+  })
+
+  it('does not treat asking for a link any differently', async () => {
+    const asked = authOptions.callbacks.signIn({
+      user: { id: 'new', email: EMAIL },
+      account: { provider: 'email' },
+      email: { verificationRequest: true },
+    })
+    await expect(asked).resolves.toBe(true)
+  })
+
+  it('goes by the linked login, not by the address it carries now', async () => {
+    store.users.push({ id: 'u9', email: 'other@b.test', sessionVersion: 1 })
+    store.memberships.push({ orgId: 'org-a', userId: 'u9', role: 'STAFF' })
+    store.accounts.push({ userId: 'u9', provider: 'google', providerAccountId: 'sub-9' })
+    await expect(attempt('google')).resolves.toBe(true)
+  })
+
+  it('finds a member by an address written with capitals', async () => {
+    account('org-a')
+    const spelled = authOptions.callbacks.signIn({
+      user: { id: 'new', email: 'Pastor@B.test' },
+      account: { provider: 'email', providerAccountId: 'Pastor@B.test' },
+    })
+    await expect(spelled).resolves.toBe(true)
+  })
+
+  describe('with a Microsoft login that proves no address', () => {
+    beforeEach(() => vi.stubEnv('AZURE_AD_TENANT_ID', ''))
+
+    it('gets one answer whether or not the address has an account', async () => {
+      await expect(attempt('microsoft-entra-id')).resolves.toBe(ASK)
+      account('org-a')
+      await expect(attempt('microsoft-entra-id')).resolves.toBe(ASK)
+    })
+
+    it('goes on once it is linked to a member', async () => {
+      account('org-a')
+      store.accounts.push({ userId: 'u1', provider: 'microsoft-entra-id', providerAccountId: 'sub-9' })
+      await expect(attempt('microsoft-entra-id')).resolves.toBe(true)
+    })
+  })
+})
+
+describe('a session that opens nothing', () => {
+  const read = (token: object) => authOptions.callbacks.session({ session: { user: {} }, token })
+
+  it('says when the reason is that this is no member', async () => {
+    store.users.push({ id: 'u1', email: EMAIL, sessionVersion: 1 })
+    await expect(read({ id: 'u1', sessionVersion: 1 })).resolves.toMatchObject({ user: null, noMembership: true })
+  })
+
+  it('does not say so of a session that only went stale', async () => {
+    store.users.push({ id: 'u1', email: EMAIL, sessionVersion: 2 })
+    store.memberships.push({ orgId: 'org-a', userId: 'u1', role: 'STAFF' })
+    expect(await read({ id: 'u1', sessionVersion: 1 })).not.toHaveProperty('noMembership')
   })
 })
 

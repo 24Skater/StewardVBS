@@ -7,6 +7,8 @@ import "next-auth/jwt";
 
 declare module "next-auth" {
   interface Session {
+    /** Signed in, but not a member of this church: `user` is then null. */
+    noMembership?: boolean;
     user: {
       id: string;
       email: string;
