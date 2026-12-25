@@ -43,6 +43,25 @@ restarted to pick up the new value:
 docker compose -f docker-compose.prod.yml up -d --force-recreate redis app
 ```
 
+## Sign-in with Google, Microsoft and Steward ID
+
+These providers return only to addresses registered with them. A host serving many
+churches sets `NEXTAUTH_URL` to its main address and registers that one callback
+with each provider it uses:
+
+| Provider | Callback to register | Where |
+| --- | --- | --- |
+| Google | `<NEXTAUTH_URL>/api/auth/callback/google` | OAuth client, Authorised redirect URIs |
+| Microsoft | `<NEXTAUTH_URL>/api/auth/callback/microsoft-entra-id` | App registration, Web redirect URIs |
+| Steward ID (OIDC) | `<NEXTAUTH_URL>/api/auth/callback/auth0` | Application, Allowed Callback URLs |
+
+A sign-in begun on a church's address comes back to the main address, which passes
+it to that church to finish. No church needs registering. The main address and the
+church addresses must use the same scheme (https).
+
+With `NEXTAUTH_URL` unset, each church's own callback is sent instead, and each one
+has to be accepted by the provider.
+
 ## Not yet: multi-tenancy
 
 StewardVBS is single-organization today. `AppSettings` is a singleton row and

@@ -59,6 +59,15 @@ export function tenantUrl(slug: string): string | null {
   return host ? `https://${host}` : null
 }
 
+/**
+ * A church's origin in the scheme the main address uses, so a hosted install run
+ * over plain http on one machine still works. Null when self-hosted.
+ */
+export function siteOrigin(slug: string | null | undefined, main: string): string | null {
+  const host = slug ? tenantHost(slug) : null
+  return host ? new URL(`${new URL(main).protocol}//${host}`).origin : null
+}
+
 /** Where to send people of a church: its own address when hosted, this install's otherwise. */
 export function churchUrl(slug: string | null | undefined): string | null {
   const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL

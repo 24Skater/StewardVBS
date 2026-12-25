@@ -9,6 +9,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
     exclude: ['node_modules', 'e2e/**', '.claude/**'],
+    // next-auth imports `next/server` without an extension, which Node's own loader refuses.
+    server: { deps: { inline: ['next-auth'] } },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
