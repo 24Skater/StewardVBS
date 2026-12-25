@@ -35,6 +35,12 @@ import {
  */
 const sso = ssoConfig();
 
+/**
+ * PKCE, and a nonce as well: PKCE protects only where the provider enforces it,
+ * while the nonce is checked here, against the ID token.
+ */
+const CHECKS: ("pkce" | "nonce")[] = ["pkce", "nonce"];
+
 const INVITATION_NEEDED_PATH = "/auth/invitation-needed";
 
 /**
@@ -127,6 +133,7 @@ export const authOptions = {
           GoogleProvider({
             clientId: process.env.GOOGLE_CLIENT_ID,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+            checks: CHECKS,
           }),
         ]
       : []),
@@ -136,6 +143,7 @@ export const authOptions = {
           MicrosoftEntraID({
             clientId: process.env.AZURE_AD_CLIENT_ID,
             clientSecret: process.env.AZURE_AD_CLIENT_SECRET,
+            checks: CHECKS,
             issuer: process.env.AZURE_AD_TENANT_ID
               ? `https://login.microsoftonline.com/${process.env.AZURE_AD_TENANT_ID}/v2.0`
               : "https://login.microsoftonline.com/common/v2.0",
@@ -151,6 +159,7 @@ export const authOptions = {
             issuer: sso.issuer,
             clientId: sso.clientId,
             clientSecret: sso.clientSecret,
+            checks: CHECKS,
             // Linking by address is safe here *only* because signIn below
             // refuses any profile whose address the provider has not verified.
             // Removing that check without also removing this flag would let

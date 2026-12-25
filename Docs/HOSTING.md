@@ -46,8 +46,8 @@ docker compose -f docker-compose.prod.yml up -d --force-recreate redis app
 ## Sign-in with Google, Microsoft and Steward ID
 
 These providers return only to addresses registered with them. A host serving many
-churches sets `NEXTAUTH_URL` to its main address and registers that one callback
-with each provider it uses:
+churches must set `NEXTAUTH_URL` to a main address of its own, never a church's, and
+registers that one callback with each provider it uses:
 
 | Provider | Callback to register | Where |
 | --- | --- | --- |
@@ -59,8 +59,9 @@ A sign-in begun on a church's address comes back to the main address, which pass
 it to that church to finish. No church needs registering. The main address and the
 church addresses must use the same scheme (https).
 
-With `NEXTAUTH_URL` unset, each church's own callback is sent instead, and each one
-has to be accepted by the provider.
+Unset, the standalone server (the Docker image) sends
+`https://0.0.0.0:<port>/...`, which no provider can return to. Set to a church's
+address, sign-ins begun at the other churches are not passed on.
 
 ## Not yet: multi-tenancy
 

@@ -3,7 +3,7 @@ import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { isLocalPasswordLoginAllowed, ssoConfig } from './sso'
 import { currentOrg } from './org-resolve'
-import { churchUrl, linkBase, siteOrigin } from './platform-domain'
+import { churchUrl, linkBase, rootDomain, siteOrigin } from './platform-domain'
 
 /** Whether somebody can get in without this link: the providers auth-config.ts registers. */
 function hasOtherWayIn(): boolean {
@@ -37,13 +37,16 @@ function moveTo(base: string, url: string): string {
 
 /** Where Auth.js may send somebody: the main address or this church's own. */
 export async function redirectTarget({ url, baseUrl }: { url: string; baseUrl: string }): Promise<string> {
-  const slug = (await currentOrg())?.slug
+  // A self-hosted install has one address, so there is no church to look up.
+  const slug = rootDomain() ? (await currentOrg())?.slug : null
   // Auth.js's base is the main address, so a path (sign-out, after sign-in) means this church's.
   const own = siteOrigin(slug, baseUrl)
   if (url.startsWith('/')) return `${own ?? baseUrl}${url}`
   const church = own ?? churchUrl(slug)
   const allowed = [baseUrl, church].flatMap((address) => (address ? [new URL(address).origin] : []))
-  return URL.canParse(url) && allowed.includes(new URL(url).origin) ? url : baseUrl
+  // `baseUrl` alone is what Auth.js has when nobody said where to go.
+  const asked = url !== baseUrl && URL.canParse(url) && allowed.includes(new URL(url).origin)
+  return asked ? url : (own ?? baseUrl)
 }
 
 /**

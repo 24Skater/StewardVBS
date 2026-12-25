@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 
-const { at } = vi.hoisted(() => {
+const { at, stub } = vi.hoisted(() => {
   Object.assign(process.env, {
     PLATFORM_ROOT_DOMAIN: 'example.test',
     NEXTAUTH_SECRET: 'church-callback-test-secret',
@@ -19,7 +19,7 @@ const { at } = vi.hoisted(() => {
     AZURE_AD_CLIENT_SECRET: 'stub',
     AZURE_AD_TENANT_ID: 'tenant',
   })
-  return { at: { slug: '' } }
+  return { at: { slug: '' }, stub: { nonce: undefined as string | undefined } }
 })
 
 vi.mock('next/headers', () => ({
@@ -30,6 +30,7 @@ import { SignJWT, generateKeyPair } from 'jose'
 import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/auth/[...nextauth]/route'
 import { unscopedPrisma as db } from '@/lib/prisma-unscoped'
+import { churchSignIn } from '@/lib/church-callback'
 
 const MAIN = 'https://main.example.test'
 const run = `t237-${Date.now()}`
@@ -44,7 +45,7 @@ const PROVIDERS = ['auth0', 'google', 'microsoft-entra-id']
 async function stubProviders() {
   const { privateKey } = await generateKeyPair('RS256')
   const idToken = () =>
-    new SignJWT({ email, email_verified: true })
+    new SignJWT({ email, email_verified: true, nonce: stub.nonce })
       .setProtectedHeader({ alg: 'RS256' })
       .setIssuer('https://id.example.test')
       .setAudience('vbs')
@@ -76,9 +77,9 @@ function browser(slug: string | null) {
   const jar = new Map<string, string>()
   return {
     jar,
-    async send(path: string, body?: Record<string, string>) {
+    async send(path: string, body?: Record<string, string>, extra?: Record<string, string>) {
       at.slug = slug ?? ''
-      const headers = new Headers({ host, cookie: [...jar].map((c) => c.join('=')).join('; ') })
+      const headers = new Headers({ ...extra, host, cookie: [...jar].map((c) => c.join('=')).join('; ') })
       if (slug) headers.set('x-steward-org-slug', slug)
       if (body) headers.set('content-type', 'application/x-www-form-urlencoded')
       const request = new NextRequest(`https://${host}${path}`, {
@@ -103,7 +104,9 @@ async function start(from: ReturnType<typeof browser>, provider: string, query =
     csrfToken,
     callbackUrl: '/dashboard',
   })
-  return new URL(res.headers.get('location')!)
+  const to = new URL(res.headers.get('location')!)
+  stub.nonce = to.searchParams.get('nonce') ?? undefined
+  return to
 }
 
 const hasSession = (jar: Map<string, string>) =>
@@ -131,7 +134,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     expect(to.searchParams.get('redirect_uri')).toBe(`${MAIN}/api/auth/callback/${provider}`)
     expect(to.searchParams.get('state')).toBe(slugA)
     expect(to.searchParams.get('code_challenge')).toBeTruthy()
-    expect([...church.jar.keys()].some((name) => name.includes('pkce'))).toBe(true)
+    expect(to.searchParams.get('nonce')).toBeTruthy()
+    for (const check of ['pkce', 'nonce']) {
+      expect([...church.jar.keys()].some((name) => name.includes(check))).toBe(true)
+    }
   })
 
   it('hands the person back to their church, which signs them in there', async () => {
@@ -162,6 +168,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     expect(res.headers.get('location')).toBe(`https://${hostOf(slugB)}/auth/error?error=Configuration`)
   })
 
+  // A provider that ignores PKCE still writes into the token the nonce it was asked
+  // with, so a code from another person's sign-in does not finish this one.
+  it.each(['somebody-elses', undefined])(
+    'does not finish a sign-in with a token for another one (nonce %j)',
+    async (nonce) => {
+      await stubProviders()
+      const church = browser(slugA)
+      await start(church, 'auth0')
+      stub.nonce = nonce
+      await church.send(`/api/auth/callback/auth0?code=c1&state=${slugA}`)
+      expect(hasSession(church.jar)).toBe(false)
+    },
+  )
+
+  it('sends an error from a button, answered as JSON, to the church address', async () => {
+    vi.stubGlobal('fetch', async () => new Response('down', { status: 500 }))
+    const church = browser(slugA)
+    const { csrfToken } = await (await church.send('/api/auth/csrf')).json()
+    const res = await church.send(
+      '/api/auth/signin/auth0',
+      { csrfToken, callbackUrl: '/dashboard' },
+      { 'x-auth-return-redirect': '1' },
+    )
+    expect(new URL((await res.json()).url).host).toBe(hostOf(slugA))
+  })
+
   it.each(['nobody-here', 'evil.example', `${slugA}.evil.example/`, ''])(
     'does not send anybody on for a church it does not have (%j)',
     async (state) => {
@@ -172,6 +204,89 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
       expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
     },
   )
+
+  it('does not send anybody on to a church whose name is no hostname label', async () => {
+    const slug = `${run}.evil`
+    const id = crypto.randomUUID()
+    await db.org.create({ data: { id, slug, name: slug } })
+    try {
+      const res = await browser(null).send(`/api/auth/callback/auth0?code=c1&state=${slug}`)
+      expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
+    } finally {
+      await db.org.delete({ where: { id } })
+    }
+  })
+
+  it('does not hand anybody on when self-hosted', async () => {
+    vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
+    try {
+      const res = await browser(null).send(`/api/auth/callback/auth0?code=c1&state=${slugA}`)
+      expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  describe('around whatever Auth.js answers', () => {
+    afterEach(() => vi.unstubAllEnvs())
+    const church = `https://${hostOf(slugA)}`
+
+    /** A request to a church's host (or the main one), answered by `response`. */
+    async function through(response: Response, path = '/api/auth/callback/email', slug = slugA) {
+      const handle = vi.fn(async () => response)
+      const request = new NextRequest(`${MAIN}${path}`, {
+        headers: slug ? { 'x-steward-org-slug': slug } : {},
+      })
+      return { out: await churchSignIn(request, handle), handle }
+    }
+    const to = (location: string) => new Response(null, { status: 302, headers: { location } })
+
+    it.each([MAIN, `${MAIN}/auth/error`])('moves %s to the church', async (location) => {
+      const { out } = await through(to(location))
+      expect(out.headers.get('location')).toBe(church + location.slice(MAIN.length))
+      const json = await through(Response.json({ url: location }))
+      expect((await json.out.json()).url).toBe(church + location.slice(MAIN.length))
+    })
+
+    it.each([`${MAIN}.evil/x`, `${MAIN}.evil`, 'https://id.example.test/authorize'])(
+      'leaves %s alone',
+      async (url) => {
+        expect((await through(to(url))).out.headers.get('location')).toBe(url)
+        expect((await (await through(Response.json({ url }))).out.json()).url).toBe(url)
+      },
+    )
+
+    it('keeps every cookie it was answered with', async () => {
+      for (const answer of [to(`${MAIN}/x`), Response.json({ url: `${MAIN}/x` })]) {
+        answer.headers.append('set-cookie', 'a=1; Path=/')
+        answer.headers.append('set-cookie', 'b=2; Path=/')
+        const { out } = await through(answer)
+        expect(out.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/'])
+      }
+    })
+
+    it('does not let the hand-on be cached', async () => {
+      const { out, handle } = await through(to(MAIN), `/api/auth/callback/auth0?state=${slugA}`, '')
+      expect(out.headers.get('cache-control')).toBe('no-store')
+      expect(handle).not.toHaveBeenCalled()
+    })
+
+    it('does not hand on for a provider it does not know', async () => {
+      const { handle } = await through(to(MAIN), `/api/auth/callback/other?state=${slugA}`, '')
+      expect(handle).toHaveBeenCalled()
+    })
+
+    it('takes AUTH_URL over NEXTAUTH_URL, as Auth.js does', async () => {
+      vi.stubEnv('AUTH_URL', 'https://other.example.test')
+      const { out } = await through(to('https://other.example.test/x'))
+      expect(out.headers.get('location')).toBe(`${church}/x`)
+    })
+
+    it('does nothing when AUTH_URL is set and empty, which hides NEXTAUTH_URL from Auth.js', async () => {
+      vi.stubEnv('AUTH_URL', '')
+      expect((await through(to(MAIN))).out.headers.get('location')).toBe(MAIN)
+    })
+  })
 
   it('signs out to the church address', async () => {
     const church = browser(slugA)
@@ -185,7 +300,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
     try {
       const to = await start(browser(null), 'auth0')
+      expect(to.host).toBe('id.example.test')
       expect(to.searchParams.get('state')).toBeNull()
+      expect(to.searchParams.get('nonce')).toBeTruthy()
     } finally {
       vi.unstubAllEnvs()
     }

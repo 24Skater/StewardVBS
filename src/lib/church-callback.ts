@@ -7,7 +7,9 @@
  * address hands the person back to that church's callback to finish there.
  *
  * `state` is not signed: it can only name a church we have, and a code finishes
- * nowhere but in the browser holding the cookie the sign-in began with.
+ * only in the browser holding the cookies its sign-in began with. PKCE binds them
+ * to the code where the provider enforces it; the nonce in the ID token binds them
+ * even where it does not (auth-config.ts asks for both).
  */
 import 'server-only'
 import { NextRequest } from 'next/server'
@@ -26,22 +28,37 @@ async function handOn(request: NextRequest, main: string): Promise<Response | nu
   const church = await orgForSlug(state)
   if (!church) return null
   const { pathname, search } = request.nextUrl
-  return Response.redirect(`${siteOrigin(church.slug, main)}${pathname}${search}`, 302)
+  const location = `${siteOrigin(church.slug, main)}${pathname}${search}`
+  // It carries a sign-in code.
+  return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } })
+}
+
+/** The `url` Auth.js answers with, in place of a redirect, to a button that asks for it. */
+async function answeredUrl(response: Response): Promise<string | null> {
+  if (!response.headers.get('content-type')?.includes('application/json')) return null
+  const body = await response.clone().json().catch(() => null)
+  return typeof body?.url === 'string' ? body.url : null
 }
 
 /** Auth.js sends errors to the main address, where there is no church to show them for. */
-function keepAtChurch(response: Response, main: string, church: string): Response {
-  const location = response.headers.get('location')
+async function keepAtChurch(response: Response, main: string, church: string): Promise<Response> {
   const { origin } = new URL(main)
-  if (!location?.startsWith(`${origin}/`)) return response
+  const moved = (url: string | null) =>
+    url === origin || url?.startsWith(`${origin}/`) ? church + url.slice(origin.length) : null
+  const location = moved(response.headers.get('location'))
+  const url = moved(await answeredUrl(response))
+  if (!location && !url) return response
+
   const headers = new Headers(response.headers)
-  headers.set('location', church + location.slice(origin.length))
-  return new Response(response.body, { status: response.status, headers })
+  if (location) headers.set('location', location)
+  if (url) headers.delete('content-length')
+  const body = url ? JSON.stringify({ url }) : response.body
+  return new Response(body, { status: response.status, headers })
 }
 
 export async function churchSignIn(request: NextRequest, handle: Handler): Promise<Response> {
   // The address Auth.js puts in place of the request's own.
-  const main = process.env.AUTH_URL || process.env.NEXTAUTH_URL
+  const main = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL
   if (!rootDomain() || !main) return handle(request)
 
   const [, action, provider] = request.nextUrl.pathname.match(PROVIDER_ROUTE) ?? []
