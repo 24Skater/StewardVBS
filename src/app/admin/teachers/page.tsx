@@ -4,10 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { auditLog } from "@/lib/audit-log";
 import ConfirmButton from "@/components/ConfirmButton";
+import { validateId } from "@/lib/resource-access";
 
 async function toggleTeacherStatus(teacherId: number) {
   "use server";
   const session = await requireRole("ADMIN");
+  teacherId = validateId(teacherId, "Teacher");
 
   const teacher = await prisma.teacher.findUnique({
     where: { id: teacherId },
@@ -34,6 +36,7 @@ async function toggleTeacherStatus(teacherId: number) {
 async function deleteTeacher(teacherId: number) {
   "use server";
   const session = await requireRole("ADMIN");
+  teacherId = validateId(teacherId, "Teacher");
 
   const teacher = await prisma.teacher.findUnique({
     where: { id: teacherId },

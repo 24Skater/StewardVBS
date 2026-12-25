@@ -10,10 +10,12 @@ import DeleteButton from "@/components/DeleteButton";
 import ImageUpload from "@/components/ImageUpload";
 import { ArrowLeft, Users, ShieldAlert, GraduationCap } from "lucide-react";
 import { Button, Input } from "@steward-apps/ui";
+import { validateId } from "@/lib/resource-access";
 
 async function updateStudent(id: number, formData: FormData) {
   "use server";
   const session = await requireRole("STAFF");
+  id = validateId(id, "Student");
 
   const student = await prisma.student.findUnique({
     where: { id },
@@ -86,6 +88,7 @@ async function updateStudent(id: number, formData: FormData) {
 async function deleteStudent(id: number) {
   "use server";
   const session = await requireRole("ADMIN");
+  id = validateId(id, "Student");
 
   const student = await prisma.student.findUnique({
     where: { id },

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
+import { errorResponse } from "@/lib/error-response";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
@@ -91,10 +92,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error("Attendance report error:", error);
-    return NextResponse.json(
-      { error: "Failed to generate attendance report" },
-      { status: 500 }
-    );
+    return errorResponse(error, "Failed to generate attendance report");
   }
 }
 

@@ -68,8 +68,9 @@ export async function POST(request: NextRequest) {
     // church has nothing to administer. Run outside any church scope, because
     // on a fresh install there is not yet a church to be inside.
     const { user, org } = await unscopedPrisma.$transaction(async (tx) => {
-      // Asked again here, and serializable, so of several first setups sent at
-      // once only one makes an administrator.
+      // Several first setups sent at once must make one administrator. The lock
+      // lasts as long as the transaction, so the next one asks after it.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('vbs-first-setup'))`;
       if (await tx.membership.count({ where: { role: "ADMIN" } })) {
         throw new Error("Setup has already been completed");
       }
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
       });
 
       return { user, org };
-    }, { isolationLevel: "Serializable" });
+    });
 
     console.log(`[Setup] First admin account created: ${email}`);
 
@@ -114,6 +115,11 @@ export async function POST(request: NextRequest) {
       organization: { id: org.id, name: org.name },
     });
   } catch (error) {
+    // Somebody else finishing first is the one failure with its own answer.
+    const admins = await unscopedPrisma.membership.count({ where: { role: "ADMIN" } }).catch(() => 0);
+    if (admins) {
+      return NextResponse.json({ error: "Setup has already been completed" }, { status: 403 });
+    }
     console.error("[Setup] Error:", error);
     return NextResponse.json(
       { error: "Failed to create admin account" },

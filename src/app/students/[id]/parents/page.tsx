@@ -7,10 +7,12 @@ import { ValidationError } from "@/lib/errors";
 import ConfirmButton from "@/components/ConfirmButton";
 import { Phone, Mail, ArrowLeft } from "lucide-react";
 import { requireOrgId } from "@/lib/org-resolve";
+import { validateId } from "@/lib/resource-access";
 
 async function addParent(studentId: number, formData: FormData) {
   "use server";
   await requireRole("STAFF");
+  studentId = validateId(studentId, "Student");
 
   const name = formData.get("name")?.toString().trim();
   const relationship = formData.get("relationship")?.toString().trim() || null;
@@ -51,6 +53,8 @@ async function addParent(studentId: number, formData: FormData) {
 async function deleteParent(parentId: number, studentId: number) {
   "use server";
   await requireRole("STAFF");
+  parentId = validateId(parentId, "Parent");
+  studentId = validateId(studentId, "Student");
 
   await prisma.studentParent.delete({
     where: { id: parentId },

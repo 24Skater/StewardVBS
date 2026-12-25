@@ -6,6 +6,7 @@ import { describe, it, expect, afterAll } from 'vitest'
 import { runInOrg } from '../org-context'
 import { unscopedPrisma as db } from '../prisma-unscoped'
 import { changeRole, removeMember, sentenceIfRefused } from '../team'
+import { createInvitation } from '../invitations'
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('changing the team', () => {
   const orgIds: string[] = []
@@ -107,5 +108,117 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('changing the team', () => {
     await runInOrg(here, () => changeRole(ada.id, bo.id, 'STAFF'))
 
     expect(await openInvitations(here.orgId)).toEqual(['help@example.org'])
+  })
+})
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('an administrator’s invitations', () => {
+  const orgIds: string[] = []
+  const userIds: string[] = []
+
+  async function church() {
+    const slug = `inviting-${Date.now()}-${orgIds.length}`
+    await db.org.create({ data: { id: slug, slug, name: slug } })
+    orgIds.push(slug)
+    const people = []
+    for (const [name, role] of [['ada', 'ADMIN'], ['bo', 'ADMIN'], ['cy', 'STAFF']] as const) {
+      const user = await db.user.create({ data: { email: `${name}@${slug}.test` } })
+      userIds.push(user.id)
+      await db.membership.create({ data: { userId: user.id, orgId: slug, role } })
+      people.push(user)
+    }
+    const [ada, bo, cy] = people
+    return { here: { orgId: slug, slug }, ada, bo, cy }
+  }
+
+  const sentBy = (invitedBy: string) => db.invitation.count({ where: { invitedBy, usedAt: null } })
+
+  afterAll(async () => {
+    const mine = { where: { orgId: { in: orgIds } } }
+    await db.auditLog.deleteMany(mine)
+    await db.invitation.deleteMany(mine)
+    await db.membership.deleteMany(mine)
+    await db.org.deleteMany({ where: { id: { in: orgIds } } })
+    await db.user.deleteMany({ where: { id: { in: userIds } } })
+  })
+
+  it.each([
+    ['removed', (ada: string, bo: string) => removeMember(ada, bo)],
+    ['demoted', (ada: string, bo: string) => changeRole(ada, bo, 'STAFF')],
+  ])('does not outlast being %s while it is sent', async (_name, change) => {
+    for (let round = 0; round < 8; round++) {
+      const { here, ada, bo } = await church()
+      await runInOrg(here, () =>
+        Promise.allSettled([
+          createInvitation('new@example.org', 'ADMIN', bo.id),
+          sentenceIfRefused(() => change(ada.id, bo.id)),
+          createInvitation('more@example.org', 'ADMIN', bo.id),
+        ]),
+      )
+      // Sending must not hold the change off either.
+      expect(await db.membership.count({ where: { orgId: here.orgId, role: 'ADMIN' } })).toBe(1)
+      expect(await sentBy(bo.id)).toBe(0)
+    }
+  })
+
+  it('goes out when another administrator sends one at the same moment', async () => {
+    for (let round = 0; round < 8; round++) {
+      const { here, ada, bo } = await church()
+      await runInOrg(here, () =>
+        Promise.all([
+          createInvitation('one@example.org', 'STAFF', ada.id),
+          createInvitation('two@example.org', 'STAFF', bo.id),
+        ]),
+      )
+      expect([await sentBy(ada.id), await sentBy(bo.id)]).toEqual([1, 1])
+    }
+  })
+
+  it('is refused to somebody who is not an administrator', async () => {
+    const { here, cy } = await church()
+    await expect(runInOrg(here, () => createInvitation('new@example.org', 'ADMIN', cy.id))).rejects.toThrow(
+      /no longer an administrator/,
+    )
+    expect(await sentBy(cy.id)).toBe(0)
+  })
+
+  it('replaces the earlier one to the same address', async () => {
+    const { here, ada } = await church()
+    await runInOrg(here, () => createInvitation('New@example.org', 'STAFF', ada.id))
+    await runInOrg(here, () => createInvitation('new@example.org', 'VIEWER', ada.id))
+    expect(await sentBy(ada.id)).toBe(1)
+  })
+
+  it.each([
+    ['remove', (ada: string, target: any) => removeMember(ada, target)],
+    ['demote', (ada: string, target: any) => changeRole(ada, target, 'STAFF')],
+  ])('cannot %s by an id that is really a filter', async (_name, change) => {
+    const { here, ada, bo, cy } = await church()
+    await db.membership.deleteMany({ where: { userId: { in: [bo.id, cy.id] } } })
+
+    const said = await runInOrg(here, () => sentenceIfRefused(() => change(ada.id, { not: 'x' })))
+
+    expect(said).toBeTruthy()
+    expect(await db.membership.count({ where: { orgId: here.orgId, role: 'ADMIN' } })).toBe(1)
+  })
+
+  it('a role change is logged, and ends that person’s sessions', async () => {
+    const { here, ada, cy } = await church()
+    await runInOrg(here, () => changeRole(ada.id, cy.id, 'VIEWER'))
+
+    const log = await db.auditLog.findFirst({ where: { orgId: here.orgId, action: 'USER_ROLE_CHANGED' } })
+    expect(log).toMatchObject({
+      userId: ada.id,
+      resourceId: cy.id,
+      details: { targetUserEmail: cy.email, oldRole: 'STAFF', newRole: 'VIEWER' },
+    })
+    const after = await db.user.findUniqueOrThrow({ where: { id: cy.id } })
+    expect(after.sessionVersion).toBe(cy.sessionVersion + 1)
+  })
+})
+
+describe('a change the database gave up on', () => {
+  it.each(['P2034', 'P2028'])('(%s) asks to try again', async (code) => {
+    const failed = () => Promise.reject(Object.assign(new Error('nope'), { code }))
+    await expect(sentenceIfRefused(failed)).resolves.toMatch(/try again/i)
   })
 })
