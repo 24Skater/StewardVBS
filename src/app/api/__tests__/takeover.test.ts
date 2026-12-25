@@ -28,6 +28,7 @@ const { db, church, store } = vi.hoisted(() => {
     membership: {
       findUnique: async ({ where }: any) =>
         store.memberships.find((row) => match(row, where.userId_orgId)) ?? null,
+      count: async ({ where }: any) => store.memberships.filter((row) => match(row, where)).length,
       create: async ({ data }: any) => void store.memberships.push(data),
       upsert: async ({ where, create }: any) => {
         if (!store.memberships.some((row) => match(row, where.userId_orgId))) store.memberships.push(create)

@@ -39,8 +39,8 @@ export async function mayComeIn(
 
 /**
  * Adds the invited church to an account that has proved it is the invitee's.
- * A membership that already exists keeps its role. False when the invitation
- * has been used in the meantime.
+ * A membership that already exists keeps its role while the church has an
+ * administrator. False when the invitation has been used in the meantime.
  */
 export async function joinChurch(
   userId: string,
@@ -54,10 +54,12 @@ export async function joinChurch(
       data: { usedAt: new Date() },
     })
     if (!claimed.count) return false
+    // A church with nobody in charge: an administrator invitation raises a member too.
+    const leaderless = role === 'ADMIN' && !(await tx.membership.count({ where: { orgId, role } }))
     await tx.membership.upsert({
       where: { userId_orgId: { userId, orgId } },
       create: { userId, orgId, role },
-      update: {},
+      update: leaderless ? { role } : {},
     })
     // Somebody else may have made this account with a Microsoft login carrying
     // this address. It must not open the church, nor may a session made with it.

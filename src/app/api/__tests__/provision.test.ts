@@ -5,9 +5,11 @@ const { findUnique, create } = vi.hoisted(() => ({
   create: vi.fn(),
 }))
 
-vi.mock('@/lib/prisma-unscoped', () => ({
-  unscopedPrisma: { org: { findUnique, create } },
-}))
+// Without ownerEmail nobody is invited: hosted-owner.db.test.ts covers the rest.
+vi.mock('@/lib/prisma-unscoped', () => {
+  const tx = { org: { findUnique, create }, $executeRaw: async () => 0 }
+  return { unscopedPrisma: { $transaction: (work: (client: typeof tx) => unknown) => work(tx) } }
+})
 
 import { POST } from '@/app/api/internal/provision/route'
 
@@ -31,7 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   process.env.PLATFORM_SERVICE_TOKEN = TOKEN
   findUnique.mockResolvedValue(null)
-  create.mockResolvedValue({ id: ORG })
+  create.mockImplementation(async ({ data }) => ({ id: data.id, slug: data.slug }))
 })
 
 describe('who may call it', () => {

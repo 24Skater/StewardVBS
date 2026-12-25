@@ -5,6 +5,7 @@ import "server-only";
 import { prisma } from "./prisma";
 import { unscopedPrisma } from "./prisma-unscoped";
 import { logger } from "./logger";
+import { rootDomain } from "./platform-domain";
 
 /**
  * Check if this is a fresh install (no users in database)
@@ -24,6 +25,10 @@ export async function isFirstLaunch(): Promise<boolean> {
  * Check if setup is required (no admin users)
  */
 export async function needsSetup(): Promise<boolean> {
+  // Hosted, churches and their owners come from the console, and the wizard
+  // would hand one of them to whoever got there first.
+  if (rootDomain() || process.env.PLATFORM_SERVICE_TOKEN) return false;
+
   try {
     // Counted across every church, not within one. Setup is a question about
     // the installation — "has anyone ever finished setting this up" — and on a
