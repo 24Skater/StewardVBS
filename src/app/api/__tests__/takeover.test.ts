@@ -25,6 +25,7 @@ const { db, church, store } = vi.hoisted(() => {
         Object.assign(user, rest, sessionVersion && { sessionVersion: user.sessionVersion + 1 })
       },
     },
+    $executeRaw: async () => 1, // the team's lock
     membership: {
       findUnique: async ({ where }: any) =>
         store.memberships.find((row) => match(row, where.userId_orgId)) ?? null,
@@ -35,6 +36,7 @@ const { db, church, store } = vi.hoisted(() => {
       },
     },
     invitation: {
+      deleteMany: async () => ({ count: 0 }), // hosted-owner.db.test.ts covers what goes
       findUnique: async ({ where }: any) => invitationsHere(where)[0] ?? null,
       findFirst: async ({ where }: any) => invitationsHere(where)[0] ?? null,
       update: async ({ where, data }: any) => void Object.assign(invitationsHere(where)[0], data),

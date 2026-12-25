@@ -3,7 +3,8 @@ import { prisma } from "./prisma";
 import { randomBytes } from "crypto";
 import { UserRole } from "./constants";
 import { requireOrgId } from '@/lib/org-resolve';
-import { AppError, ForbiddenError } from "./errors";
+import { AppError, ForbiddenError, ValidationError } from "./errors";
+import { isReserved } from "./platform/invite-owner";
 import { gaveUp, lockTeam } from "./team";
 
 /**
@@ -21,6 +22,7 @@ export async function createInvitation(
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
   const normalizedEmail = email.toLowerCase();
+  if (isReserved(normalizedEmail)) throw new ValidationError("That address cannot be invited.");
 
   const orgId = await requireOrgId();
 

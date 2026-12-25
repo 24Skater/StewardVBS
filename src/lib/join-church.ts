@@ -4,6 +4,8 @@ import { prisma } from './prisma'
 import { isLocalPasswordLoginAllowed, isOneMicrosoftTenant } from './sso'
 import { currentOrgId } from './org-resolve'
 import { roleInCurrentOrg } from './membership'
+import { dropOwnerInvitations } from './platform/invite-owner'
+import { lockTeam } from './team'
 
 // Scoped to the church this request is for by lib/prisma.ts.
 const openInvitationFor = (email: string) =>
@@ -49,6 +51,8 @@ export async function joinChurch(
 ) {
   const { id, orgId, role } = invitation
   return prisma.$transaction(async (tx) => {
+    // One at a time, or the owner's invitation could be taken while it is being dropped.
+    if (role === 'ADMIN') await lockTeam(tx, orgId)
     const claimed = await tx.invitation.updateMany({
       where: { id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
@@ -61,6 +65,7 @@ export async function joinChurch(
       create: { userId, orgId, role },
       update: leaderless ? { role } : {},
     })
+    if (role === 'ADMIN') await dropOwnerInvitations(tx, orgId)
     // Somebody else may have made this account with a Microsoft login carrying
     // this address. It must not open the church, nor may a session made with it.
     const removed = isOneMicrosoftTenant()

@@ -1,9 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { findUnique, create } = vi.hoisted(() => ({
+const { findUnique, create, logError } = vi.hoisted(() => ({
   findUnique: vi.fn(),
   create: vi.fn(),
+  logError: vi.fn(),
 }))
+
+vi.mock('@/lib/logger', () => ({ logger: { error: logError, warn: vi.fn(), info: vi.fn() } }))
 
 // Without ownerEmail nobody is invited: hosted-owner.db.test.ts covers the rest.
 vi.mock('@/lib/prisma-unscoped', () => {
@@ -110,5 +113,29 @@ describe('refusing what it cannot do', () => {
   it('400s on a body that is not JSON', async () => {
     const res = await POST(request('{not json'))
     expect(res.status).toBe(400)
+  })
+})
+
+describe('a database that fails', () => {
+  const failing = (code: string, target?: string[]) =>
+    create.mockRejectedValue(
+      Object.assign(new Error('Invalid value for email: ada@example.org'), { code, meta: { target } }),
+    )
+
+  it('409s when the slug was taken in the meantime', async () => {
+    failing('P2002', ['slug'])
+    expect((await POST(request(valid))).status).toBe(409)
+  })
+
+  it('500s on any other unique key, so that the console tries again', async () => {
+    failing('P2002', ['id'])
+    expect((await POST(request(valid))).status).toBe(500)
+  })
+
+  it('does not log the error whole, which can quote an address', async () => {
+    failing('P2010')
+    expect((await POST(request(valid))).status).toBe(500)
+    expect(logError).toHaveBeenCalled()
+    expect(JSON.stringify(logError.mock.calls)).not.toContain('ada@example.org')
   })
 })

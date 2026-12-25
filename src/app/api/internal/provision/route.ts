@@ -29,10 +29,11 @@ import { logger } from '@/lib/logger'
 import { mailErrorFields } from '@/lib/mail'
 import { runInOrg } from '@/lib/org-context'
 import { checkEntitlement } from '@/lib/platform/entitlements'
-import { OWNER_INVITER_NAME, inviteOwner } from '@/lib/platform/invite-owner'
+import { OWNER_INVITER_NAME, inviteOwner, isReserved } from '@/lib/platform/invite-owner'
 import { unscopedPrisma } from '@/lib/prisma-unscoped'
 import { isPlatformRequest } from '@/lib/platform/service-token'
 import { checkSlugFormat } from '@/lib/platform/slug'
+import { lockTeam } from '@/lib/team'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +41,11 @@ const provisionSchema = z.object({
   orgId: z.string().uuid(),
   slug: z.string().min(2).max(31),
   organizationName: z.string().min(1).max(200),
-  ownerEmail: z.string().email().optional(),
+  ownerEmail: z
+    .string()
+    .email()
+    .refine((email) => !isReserved(email), 'That address cannot own a church')
+    .optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -80,8 +85,9 @@ export async function POST(req: NextRequest) {
     // The unscoped client, because this is the call that brings the tenant into
     // existence: there is no church in context yet to be scoped to.
     const done = await unscopedPrisma.$transaction(async (tx) => {
-      // One call at a time per church: two could each find none and both make it.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`vbs-provision:${orgId}`}))`
+      // One at a time per church, calls and team changes alike: two calls could
+      // each find no church and both make it.
+      await lockTeam(tx, orgId)
       const select = { id: true, slug: true } as const
       // An existing church is left as it is: the console may be retrying after a
       // response it never received, and a retry must not rename a church
@@ -109,9 +115,14 @@ export async function POST(req: NextRequest) {
       after(() =>
         runInOrg({ orgId: org.id, slug: org.slug }, async () => {
           try {
-            await deliverInvitation(invitation, OWNER_INVITER_NAME, await mailWait(invitation.email))
+            const wait = await mailWait(invitation.email)
+            const { delivery } = await deliverInvitation(invitation, OWNER_INVITER_NAME, wait)
+            // By church, never by address: the operator can ask the console to send it again.
+            if (delivery !== 'sent') {
+              logger.warn({ delivery, orgId: org.id }, 'The owner invitation was not emailed')
+            }
           } catch (error) {
-            logger.error(mailErrorFields(error), 'Failed to send the owner invitation')
+            logger.error({ ...mailErrorFields(error), orgId: org.id }, 'Failed to send the owner invitation')
           }
         }),
       )
@@ -119,8 +130,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ state: 'ready', orgId: org.id, created }, { status: created ? 201 : 200 })
   } catch (error) {
-    // Another church took the slug between the look and the create.
-    if ((error as { code?: string }).code === 'P2002') return slugTaken(slug)
+    // Another church took the slug between the look and the create. Any other
+    // clash is worth the console's retry.
+    const { code, meta } = error as { code?: string; meta?: { target?: string[] } }
+    if (code === 'P2002' && meta?.target?.includes('slug')) return slugTaken(slug)
     // Not the error itself: a database error can quote the address.
     logger.error(mailErrorFields(error), 'Provisioning failed')
     return NextResponse.json({ state: 'failed', error: 'server_error' }, { status: 500 })

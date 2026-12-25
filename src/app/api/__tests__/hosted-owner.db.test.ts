@@ -36,10 +36,14 @@ import { NextRequest } from 'next/server'
 import { handlers } from '@/lib/auth-instance'
 import { unscopedPrisma as db } from '@/lib/prisma-unscoped'
 import { needsSetup } from '@/lib/setup'
+import { createInvitation, validateInvitation } from '@/lib/invitations'
+import { runInOrg } from '@/lib/org-context'
+import { joinChurch } from '@/lib/join-church'
 import { resetPlatformClient } from '@/lib/platform/entitlements'
 import { POST as provision } from '@/app/api/internal/provision/route'
 import { POST as setup } from '@/app/api/setup/route'
 import { POST as accept } from '@/app/api/auth/accept-invite/route'
+import { POST as register } from '@/app/api/auth/register/route'
 import { decodeMail, fakeSmtp } from '@/lib/__tests__/helpers/fake-smtp'
 
 const run = `t238-${Date.now()}`
@@ -83,6 +87,29 @@ async function existingAccount(email: string, where: Church, role: 'ADMIN' | 'ST
       memberships: { create: { orgId: where.orgId, role } },
     },
   })
+}
+
+const RESERVED = 'provisioning@steward.invalid'
+
+/** An invitation from somebody who has since left, as an administrator could have sent. */
+async function oldInvitation(c: Church, email: string, role: 'ADMIN' | 'STAFF' = 'ADMIN') {
+  const former = await db.user.create({ data: { email: address(`former-${++made}`) } })
+  const token = `${run}-old-${made}`
+  await db.invitation.create({
+    data: { orgId: c.orgId, email, role, token, invitedBy: former.id, expiresAt: new Date(Date.now() + 60_000) },
+  })
+  return token
+}
+
+async function registerWith(c: Church, email: string, inviteToken: string) {
+  at.slug = c.slug
+  const res = await register(
+    new Request(`${c.host}/api/auth/register`, {
+      method: 'POST',
+      body: JSON.stringify({ email, password: 'Passw0rd-long', inviteToken }),
+    }),
+  )
+  return res.status
 }
 
 /** A browser at one church's address. */
@@ -326,6 +353,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('the owner of a hosted church', 
     await signUp(c)
     const email = address('repair')
     await existingAccount(email, c, 'STAFF')
+    // Another church's administrator is not this church's.
+    const elsewhere = church()
+    await signUp(elsewhere)
+    await existingAccount(address('elsewhere'), elsewhere, 'ADMIN')
 
     expect((await signUp(c, email)).body).toMatchObject({ created: false })
     expect(await (await byEmailedLink(c, email)).role()).toBe('ADMIN')
@@ -350,12 +381,166 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('the owner of a hosted church', 
     await db.invitation.create({
       data: { orgId: c.orgId, email, token: `${run}-old`, invitedBy: former.id, expiresAt: new Date(Date.now() + 60_000) },
     })
+    await oldInvitation(c, address('bystander'), 'STAFF')
 
     await signUp(c, email)
 
-    const open = await invitations(c)
-    expect(open).toMatchObject([{ email, role: 'ADMIN' }])
+    const open = (await invitations(c)).sort((a, b) => a.role.localeCompare(b.role))
+    expect(open).toMatchObject([{ email, role: 'ADMIN' }, { email: address('bystander') }])
+    expect(open).toHaveLength(2)
     expect(open[0].token).not.toBe(`${run}-old`)
+  })
+
+  it.each(['signs in', 'registers'])(
+    'gets nothing from the link once another invited administrator %s first',
+    async (how) => {
+      const c = church()
+      await signUp(c)
+      const other = address(`first-${how[0]}`)
+      const owner = address(`late-${how[0]}`)
+      const theirs = await oldInvitation(c, other)
+      await signUp(c, owner)
+      const token = (await invitations(c)).find((i) => i.email === owner)!.token
+
+      if (how === 'registers') expect(await registerWith(c, other, theirs)).toBe(200)
+      else expect(await (await byEmailedLink(c, other)).role()).toBe('ADMIN')
+
+      expect(await invitations(c)).toEqual([])
+      expect(await registerWith(c, owner, token)).toBe(403)
+      expect(await (await byEmailedLink(c, owner)).role()).toBeUndefined()
+      await signUp(c, address(`late-corrected-${how[0]}`))
+      expect(await invitations(c)).toEqual([])
+      expect(await admins(c)).toBe(1)
+    },
+  )
+
+  it('makes one administrator when the owner and another invited one join at once', async () => {
+    for (let round = 0; round < 8; round++) {
+      const c = church()
+      await signUp(c)
+      await oldInvitation(c, address(`race-other-${round}`))
+      await signUp(c, address(`race-owner-${round}`))
+      const [one, two] = await invitations(c)
+      const [ada, bo] = await Promise.all(
+        ['a', 'b'].map((who) => db.user.create({ data: { email: address(`race-${who}-${round}`) } })),
+      )
+      const older = one.expiresAt < two.expiresAt ? one : two
+      const owners = older === one ? two : one
+
+      await runInOrg({ orgId: c.orgId, slug: c.slug }, () =>
+        Promise.all([joinChurch(ada.id, older), joinChurch(bo.id, owners)]),
+      )
+
+      // Whichever went first: the owner's never lands after the other's.
+      const joined = await db.membership.findMany({ where: { orgId: c.orgId } })
+      expect(joined.map((m) => m.userId)).toContain(ada.id)
+      if (joined.length > 1) {
+        const [owner, other] = [bo.id, ada.id].map((id) => joined.find((m) => m.userId === id)!)
+        expect(owner.createdAt.getTime()).toBeLessThanOrEqual(other.createdAt.getTime())
+      }
+    }
+  })
+
+  it('loses the waiting invitation when a call finds an administrator, and nobody else’s does', async () => {
+    const c = church()
+    await signUp(c, address('waiting'))
+    await oldInvitation(c, address('helper'), 'STAFF')
+    await existingAccount(address('boss'), c, 'ADMIN')
+
+    await signUp(c, address('waiting'))
+
+    expect(await invitations(c)).toMatchObject([{ email: address('helper') }])
+    expect(await invitations(c)).toHaveLength(1)
+  })
+
+  it('keeps their role when invited as staff to a church with no administrator', async () => {
+    const c = church()
+    await signUp(c)
+    const email = address('viewer')
+    await db.user.create({ data: { email, memberships: { create: { orgId: c.orgId, role: 'VIEWER' } } } })
+    await oldInvitation(c, email, 'STAFF')
+
+    expect(await (await byEmailedLink(c, email)).role()).toBe('VIEWER')
+    expect(await invitations(c)).toEqual([])
+  })
+
+  it('is invited again after accepting, once the church has no administrator', async () => {
+    const c = church()
+    const email = address('again')
+    await signUp(c, email)
+    const used = (await invitations(c))[0].token
+    await byEmailedLink(c, email)
+    await db.membership.deleteMany({ where: { orgId: c.orgId } })
+
+    await signUp(c, email)
+
+    expect((await invitations(c))[0].token).not.toBe(used)
+    expect(await (await byEmailedLink(c, email)).role()).toBe('ADMIN')
+  })
+
+  it('is mailed the same link by every call', async () => {
+    const c = church()
+    const sent = smtp.messages.length
+    await signUp(c, address('resend'))
+    const link = mailedLink(c, '/auth/register')
+    await signUp(c, address('resend'))
+
+    expect(smtp.messages).toHaveLength(sent + 2)
+    expect(mailedLink(c, '/auth/register')).toBe(link)
+  })
+
+  it.each([
+    ['not-set-up', { EMAIL_SERVER_HOST: '' }, 1],
+    ['failed', { EMAIL_SERVER_PORT: '1' }, 1],
+    ['limited', {}, 4],
+  ])('is logged as not mailed (%s), by church and never by address', async (delivery, env, calls) => {
+    const c = church()
+    const email = address(`delivery-${delivery}`)
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+    logged.length = 0
+
+    for (let call = 0; call < calls; call++) await signUp(c, email)
+    vi.unstubAllEnvs()
+
+    expect(logged).toContainEqual([{ delivery, orgId: c.orgId }, expect.any(String)])
+    expect(JSON.stringify(logged)).not.toContain(email)
+    expect(JSON.stringify(logged)).not.toContain('token=')
+  })
+
+  it('is invited by "Steward", whatever the account that sends it is called', async () => {
+    const c = church()
+    await signUp(church(), address('earlier'))
+    await db.user.update({ where: { email: RESERVED }, data: { name: 'Mallory' } })
+
+    await signUp(c, address('named'))
+
+    const token = (await invitations(c))[0].token
+    const shown = await runInOrg({ orgId: c.orgId, slug: c.slug }, () => validateInvitation(token))
+    expect(shown?.inviter.name).toBe('Steward')
+  })
+
+  it('cannot be the address invitations are sent from', async () => {
+    const c = church()
+    await signUp(c)
+    const boss = await existingAccount(address('inviting'), c, 'ADMIN')
+    const spelt = 'Provisioning@Steward.INVALID'
+
+    await expect(
+      runInOrg({ orgId: c.orgId, slug: c.slug }, () => createInvitation(spelt, 'STAFF', boss.id)),
+    ).rejects.toThrow('cannot be invited')
+    const token = await oldInvitation(c, RESERVED)
+    expect(await registerWith(c, spelt, token)).toBe(403)
+    expect((await signUp(church(), spelt)).status).toBe(400)
+  })
+
+  it('is invited before the church has subscribed, which is not the same as revoked', async () => {
+    resetPlatformClient({ getState: async () => undefined } as never)
+    const c = church()
+
+    await signUp(c, address('unsubscribed'))
+
+    expect(await invitations(c)).toHaveLength(1)
+    resetPlatformClient(null)
   })
 
   it('is nobody without ownerEmail', async () => {

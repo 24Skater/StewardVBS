@@ -17,20 +17,40 @@ import type { Prisma } from '@prisma/client'
 const OWNER_INVITER = 'provisioning@steward.invalid'
 export const OWNER_INVITER_NAME = 'Steward'
 
+/** Nobody else may be invited or registered under it. */
+export const isReserved = (email: string) => email.toLowerCase() === OWNER_INVITER
+
 /** Nobody is there to send another, so it waits until it is taken up. */
 export const NO_EXPIRY = new Date('9999-12-31T00:00:00Z')
 
+/**
+ * Once a church has an administrator, a waiting owner invitation would make a
+ * second one, however much later.
+ */
+export const dropOwnerInvitations = (tx: Invitations, orgId: string) =>
+  tx.invitation.deleteMany({ where: { orgId, usedAt: null, expiresAt: NO_EXPIRY } })
+
+/** Either client's transaction. */
+type Invitations = {
+  invitation: { deleteMany(args: { where: Prisma.InvitationWhereInput }): PromiseLike<unknown> }
+}
+
 /** The open administrator invitation for this address, or null when the church has an administrator. */
 export async function inviteOwner(tx: Prisma.TransactionClient, orgId: string, email: string) {
-  if (await tx.membership.count({ where: { orgId, role: 'ADMIN' } })) return null
+  if (await tx.membership.count({ where: { orgId, role: 'ADMIN' } })) {
+    await dropOwnerInvitations(tx, orgId)
+    return null
+  }
 
   // Two churches can be provisioned at once: createMany skips the one already there.
   await tx.user.createMany({
     data: { email: OWNER_INVITER, name: OWNER_INVITER_NAME },
     skipDuplicates: true,
   })
-  const { id: invitedBy } = await tx.user.findUniqueOrThrow({
+  // The name is put back each time: it is what the owner sees as the sender.
+  const { id: invitedBy } = await tx.user.update({
     where: { email: OWNER_INVITER },
+    data: { name: OWNER_INVITER_NAME },
     select: { id: true },
   })
 

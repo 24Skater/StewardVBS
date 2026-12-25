@@ -6,7 +6,8 @@ const { db, lock, limit, church } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     membership: { upsert: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
-    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
+    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
+    $executeRaw: vi.fn(), // the team's lock
     account: { deleteMany: vi.fn() },
     $transaction: vi.fn(),
   },
