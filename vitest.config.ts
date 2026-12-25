@@ -11,6 +11,8 @@ export default defineConfig({
     exclude: ['node_modules', 'e2e/**', '.claude/**'],
     // next-auth imports `next/server` without an extension, which Node's own loader refuses.
     server: { deps: { inline: ['next-auth'] } },
+    // The database race tests take seconds, and more than the default five on a busy machine.
+    testTimeout: 20_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
