@@ -1,22 +1,14 @@
 "use client";
 
-import { useRef } from "react";
+import { Button } from "@steward-apps/ui";
 
 interface DeleteButtonProps {
   action: () => Promise<void>;
   confirmMessage: string;
   children: React.ReactNode;
-  className?: string;
 }
 
-export default function DeleteButton({
-  action,
-  confirmMessage,
-  children,
-  className = "rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700",
-}: DeleteButtonProps) {
-  const formRef = useRef<HTMLFormElement>(null);
-
+export default function DeleteButton({ action, confirmMessage, children }: DeleteButtonProps) {
   const handleSubmit = (e: React.FormEvent) => {
     if (!confirm(confirmMessage)) {
       e.preventDefault();
@@ -24,11 +16,10 @@ export default function DeleteButton({
   };
 
   return (
-    <form ref={formRef} action={action} onSubmit={handleSubmit}>
-      <button type="submit" className={className}>
+    <form action={action} onSubmit={handleSubmit}>
+      <Button type="submit" variant="destructive" className="min-h-11">
         {children}
-      </button>
+      </Button>
     </form>
   );
 }
-

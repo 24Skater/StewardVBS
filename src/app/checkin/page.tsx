@@ -3,10 +3,13 @@ import { getActiveEvent } from "@/lib/event";
 import { requireRole } from "@/lib/auth";
 import { getCategories } from "@/lib/categories";
 import { getTodayRange } from "@/lib/date-utils";
-import CheckinControls from "@/components/CheckinControls";
-import { escapeHtml } from "@/lib/xss-protection";
+import NoActiveEvent from "@/components/NoActiveEvent";
+import PageHeader from "@/components/PageHeader";
+import RosterFilters from "@/components/RosterFilters";
 import { checkInById } from "./actions";
-import { Button } from "@steward-apps/ui";
+import type { Student } from "@prisma/client";
+import { Check } from "lucide-react";
+import { Alert, AlertDescription, Badge, Button } from "@steward-apps/ui";
 
 type PageProps = {
   searchParams: Promise<{
@@ -26,18 +29,7 @@ export default async function CheckInPage({ searchParams }: PageProps) {
   try {
     event = await getActiveEvent();
   } catch (error) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-3xl font-bold text-[var(--st-fg)]">Check-In</h1>
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">
-            {error instanceof Error
-              ? error.message
-              : "No active event found. Please activate an event in the admin panel."}
-          </p>
-        </div>
-      </div>
-    );
+    return <NoActiveEvent title="Check-In" error={error} />;
   }
 
   const { start, end } = getTodayRange();
@@ -71,84 +63,82 @@ export default async function CheckInPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Check-In</h1>
+      <PageHeader title="Check-In" />
 
-      <CheckinControls categories={categories} />
+      <RosterFilters path="/checkin" categories={categories} autoFocus />
 
       {!hasFilter && (
-        <div className="rounded-md bg-[var(--st-primary)]/10 border border-[var(--st-border)] p-4 text-sm text-[var(--st-fg)]">
-          Search by name (2+ characters) or select a category to load students.
-        </div>
+        <Alert role="status" variant="info">
+          <AlertDescription>
+            Search by name (2+ characters) or select a category to load students.
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {students.map((s) => {
-          const present = s.attendances.length > 0;
-          const hasAlert = !!(s.allergies || s.medicalNotes);
-          const action = bound(s.id);
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {students.map((s) => (
+          <StudentCard
+            key={s.id}
+            student={s}
+            present={s.attendances.length > 0}
+            action={bound(s.id)}
+          />
+        ))}
+      </ul>
 
-          return (
-            <form
-              key={s.id}
-              action={action}
-              className={`flex items-center justify-between rounded-xl border p-4 ${
-                present ? "bg-green-50 border-green-200" : "bg-[var(--st-surface)]"
-              }`}
-            >
-              <div className="min-w-0 flex-1 pr-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-lg font-semibold truncate">
-                    {escapeHtml(s.name)}
-                  </span>
-                  {hasAlert && (
-                    <span
-                      title={[s.allergies, s.medicalNotes]
-                        .filter(Boolean)
-                        .join(" | ")}
-                      className="shrink-0 rounded-full bg-amber-100 border border-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-800"
-                    >
-                      ⚠ Alert
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm text-[var(--st-muted)]">
-                  {escapeHtml(s.category)} • {escapeHtml(s.size)}
-                </div>
-                {hasAlert && (
-                  <div className="mt-1 text-xs text-amber-700 truncate">
-                    {[s.allergies, s.medicalNotes].filter(Boolean).join(" | ")}
-                  </div>
-                )}
-              </div>
+      {hasFilter && students.length === 0 && (
+        <p className="text-muted">No students match your search.</p>
+      )}
+    </div>
+  );
+}
 
-              {present ? (
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  size="sm"
-                  disabled
-                  title="Already checked in today"
-                >
-                  Present
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  title="Check in now"
-                >
-                  Check In
-                </Button>
-              )}
-            </form>
-          );
-        })}
+type CardProps = {
+  student: Pick<Student, "name" | "category" | "size" | "allergies" | "medicalNotes">;
+  present: boolean;
+  action: () => Promise<void>;
+};
 
-        {hasFilter && students.length === 0 && (
-          <div className="text-[var(--st-muted)]">No students match your search.</div>
+function StudentCard({ student, present, action }: CardProps) {
+  const alerts = [student.allergies, student.medicalNotes].filter(Boolean);
+
+  return (
+    <li
+      className={`flex flex-col gap-3 rounded-lg border p-4 ${
+        present ? "border-success/40 bg-success/10" : "border-border bg-surface"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="wrap-anywhere text-lg font-semibold text-foreground">{student.name}</p>
+          <p className="text-sm text-muted">
+            {student.category} • {student.size}
+          </p>
+        </div>
+        {present ? (
+          <Badge variant="success" className="gap-1 text-sm">
+            <Check className="size-4" aria-hidden /> Present
+          </Badge>
+        ) : (
+          <form action={action} className="shrink-0">
+            <Button type="submit" size="lg">
+              Check In<span className="sr-only"> {student.name}</span>
+            </Button>
+          </form>
         )}
       </div>
-    </div>
+
+      {/* Volunteers act on this, so it is never shortened or hidden behind a hover. */}
+      {alerts.length > 0 && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+          <p className="font-semibold">⚠ Alert</p>
+          {alerts.map((text, index) => (
+            <p key={index} className="whitespace-pre-wrap wrap-anywhere">
+              {text}
+            </p>
+          ))}
+        </div>
+      )}
+    </li>
   );
 }

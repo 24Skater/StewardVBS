@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useRef, useCallback } from "react";
+import { Image as ImageIcon } from "lucide-react";
+import { Button, cn } from "@steward-apps/ui";
 
 interface ImageUploadProps {
   name: string;
@@ -116,96 +118,56 @@ export default function ImageUpload({
         defaultValue={currentImage || ""}
       />
 
-      {preview ? (
-        <div className="relative">
-          <div className="relative w-32 h-32 rounded-full overflow-hidden border-4 border-gray-200 mx-auto">
-            <img
-              src={preview}
-              alt="Preview"
-              className="w-full h-full object-cover"
-            />
-            {uploading && (
-              <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-                <div className="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin" />
-              </div>
-            )}
-          </div>
-          <div className="flex justify-center gap-2 mt-3">
-            <button
+      <div
+        className={cn(
+          "flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-border p-6 text-center text-sm",
+          dragActive && "border-primary bg-primary/10"
+        )}
+        onDragEnter={handleDrag}
+        onDragLeave={handleDrag}
+        onDragOver={handleDrag}
+        onDrop={handleDrop}
+      >
+        {preview ? (
+          <img
+            src={preview}
+            alt="Current photo"
+            width={128}
+            height={128}
+            className="size-32 rounded-full border border-border object-cover"
+          />
+        ) : (
+          <ImageIcon className="size-10 text-muted" aria-hidden />
+        )}
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            loading={uploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            {preview ? "Change" : "Upload a photo"}
+          </Button>
+          {preview && (
+            <Button
               type="button"
-              onClick={() => inputRef.current?.click()}
-              className="text-sm text-blue-600 hover:text-blue-800"
+              variant="outline"
+              className="min-h-11 text-danger"
               disabled={uploading}
-            >
-              Change
-            </button>
-            <button
-              type="button"
               onClick={handleRemove}
-              className="text-sm text-red-600 hover:text-red-800"
-              disabled={uploading}
             >
               Remove
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div
-          className={`relative border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
-            dragActive
-              ? "border-blue-500 bg-blue-50"
-              : "border-gray-300 hover:border-gray-400"
-          }`}
-          onDragEnter={handleDrag}
-          onDragLeave={handleDrag}
-          onDragOver={handleDrag}
-          onDrop={handleDrop}
-        >
-          <div className="space-y-2">
-            <div className="mx-auto w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
-              <svg
-                className="w-6 h-6 text-gray-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-                />
-              </svg>
-            </div>
-            <div className="text-sm text-gray-600">
-              <button
-                type="button"
-                onClick={() => inputRef.current?.click()}
-                className="text-blue-600 hover:text-blue-800 font-medium"
-                disabled={uploading}
-              >
-                Upload a photo
-              </button>
-              {" "}or drag and drop
-            </div>
-            <p className="text-xs text-gray-500">
-              PNG, JPG, GIF, WebP up to 2MB
-            </p>
-          </div>
-
-          {uploading && (
-            <div className="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center rounded-lg">
-              <div className="flex items-center gap-2">
-                <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                <span className="text-sm text-gray-600">Uploading...</span>
-              </div>
-            </div>
+            </Button>
           )}
         </div>
-      )}
+        <p className="text-muted">Or drag and drop. PNG, JPG, GIF, WebP up to 2MB</p>
+      </div>
 
       {error && (
-        <p className="mt-2 text-sm text-red-600 text-center">{error}</p>
+        <p role="alert" className="mt-2 text-center text-sm text-danger">
+          {error}
+        </p>
       )}
 
       {/* Hidden file input */}

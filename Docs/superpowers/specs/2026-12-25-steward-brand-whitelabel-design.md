@@ -27,7 +27,7 @@ Status: approved 2026-12-25. Each stage is its own pull request.
 
 1. **Foundation and navigation.** Upgrade tokens and ui to 1.6, load their styles, fix the theme attribute, rebuild the navigation and footer.
 2. **Check-in, attendance and students.**
-3. **White-label settings** with a live preview, and badges. Includes a database migration.
+3. **White-label settings** with a live preview, and badges. The printed badge must use `emergencyContactsOf`, as the profile does, so a contact typed on the student form is not missing from it. Includes a database migration.
 4. **Home, dashboard, admin and reports.**
 5. **Sign-in, invitations and emails.** Waits for #25 and #26, which change the same screens.
 
