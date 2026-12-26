@@ -12,7 +12,7 @@ import {
 export type NavLink = { href: string; label: string; icon: LucideIcon };
 
 const DASHBOARD: NavLink = { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard };
-const ADMIN: NavLink = { href: "/admin", label: "Admin", icon: Settings };
+export const ADMIN: NavLink = { href: "/admin", label: "Admin", icon: Settings };
 
 /** What volunteers use during VBS. These get their own place on the phone bar. */
 const DAILY: NavLink[] = [

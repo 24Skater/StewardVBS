@@ -18,7 +18,7 @@ import {
 } from "@steward-apps/ui";
 import { useBranding } from "./BrandingProvider";
 import PhoneBar from "./PhoneBar";
-import { isCurrent, navLinksFor } from "./nav-links";
+import { ADMIN, isCurrent, navLinksFor } from "./nav-links";
 
 const BAR = "print:hidden sm:px-6 lg:px-8";
 
@@ -57,6 +57,14 @@ function AccountMenu({ email, role }: { email?: string | null; role?: string }) 
           {role && <Badge variant="secondary">{role}</Badge>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {role === "ADMIN" && (
+          <DropdownMenuItem asChild className="min-h-11 lg:hidden">
+            <Link href={ADMIN.href}>
+              <ADMIN.icon className="mr-2 size-4" aria-hidden />
+              {ADMIN.label}
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={handleSignOut} className="min-h-11">
           <LogOut className="mr-2 size-4" aria-hidden />
           Sign Out
@@ -111,7 +119,9 @@ export default function Navigation() {
                   "flex min-h-14 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium lg:px-3",
                   current
                     ? "border-primary text-foreground"
-                    : "border-transparent text-muted hover:text-foreground"
+                    : "border-transparent text-muted hover:text-foreground",
+                  // Seven links do not fit a tablet; the account menu has this one there.
+                  href === ADMIN.href && "max-lg:hidden"
                 )}
               >
                 {label}

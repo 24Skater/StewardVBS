@@ -19,6 +19,13 @@ const WIDE_LOGO = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 const LONG_NAME = "Grace Community Fellowship Vacation Bible School";
 
+/**
+ * The app uses each device's own font, and widths differ. Verdana, and DejaVu Sans
+ * on Linux, are about the widest, so a bar that fits in them fits anywhere.
+ */
+const useWidestFont = (page: Page) =>
+  page.addStyleTag({ content: `html { --st-font-sans: Verdana, "DejaVu Sans" !important; }` });
+
 /** Run `check` with other branding, then put back what each church had. */
 async function brandedAs(siteName: string, logoUrl: string | null, check: () => Promise<void>) {
   const before = await prisma.appSettings.findMany({ select: { id: true, siteName: true, logoUrl: true } });
@@ -158,8 +165,10 @@ test.describe("on a check-in tablet", () => {
         await page.goto("/checkin");
         await brandedAs(name, logo, async () => {
           await page.reload();
+          await useWidestFont(page);
           await expect(page.getByRole("banner").getByRole("link", { name })).toBeAttached();
-          await expect(topBar(page).getByRole("link")).toHaveCount(7);
+          // Below 1024px, Admin is in the account menu.
+          await expect(topBar(page).getByRole("link")).toHaveCount(width < 1024 ? 6 : 7);
           await expect(phoneBar(page)).toBeHidden();
           expect(await scrollsSideways(page)).toBe(false);
 
@@ -175,6 +184,14 @@ test.describe("on a check-in tablet", () => {
       });
     }
   }
+
+  test("an administrator reaches Admin from the account menu", async ({ page }) => {
+    await page.setViewportSize(TABLET);
+    await page.goto("/checkin");
+    await page.getByRole("button", { name: "Account" }).click();
+    await page.getByRole("menuitem", { name: "Admin" }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+  });
 });
 
 test.describe("on a desktop", () => {
@@ -184,6 +201,8 @@ test.describe("on a desktop", () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: "Account" }).press("Enter");
     await expect(page.getByRole("menu")).toContainText("e2e-admin@vbs-test.local");
+    // It is in the top bar at this size, so the menu does not repeat it.
+    await expect(page.getByRole("menuitem", { name: "Admin" })).toBeHidden();
     const signOut = page.getByRole("menuitem", { name: "Sign Out" });
     await expect(signOut).toBeVisible();
     expect((await signOut.boundingBox())!.height).toBeGreaterThanOrEqual(44);
