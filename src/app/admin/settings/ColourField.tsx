@@ -37,7 +37,7 @@ export default function ColourField({ value, onChange }: Props) {
         onChange={(event) => onChange(event.target.value)}
         placeholder="VBS gold"
         pattern="\s*#?[0-9A-Fa-f]{6}\s*"
-        title="Six letters or numbers after a #, like #1D4ED8"
+        title="Six letters or numbers, like 1D4ED8. A # in front is fine."
         className="min-w-40 flex-1"
       />
       {value && (

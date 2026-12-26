@@ -1,59 +1,64 @@
+import { Alert, AlertDescription } from "@steward-apps/ui";
+import PageHeader from "@/components/PageHeader";
+import Section from "@/components/Section";
 import { requireRole } from "@/lib/auth";
 import { getPendingInvitations } from "@/lib/invitations";
-import Link from "next/link";
 import InviteForm from "./InviteForm";
 import InvitationsList from "./InvitationsList";
+
+const HOUR_MS = 60 * 60 * 1000;
+const HOURS_PER_DAY = 24;
+
+/** A church owner's invitation is dated year 9999: it waits until it is taken up. */
+const neverExpires = (at: Date) => at.getUTCFullYear() >= 9999;
+
+function timeLeft(expiresAt: Date): string {
+  if (neverExpires(expiresAt)) return "Does not expire";
+  const hours = Math.floor((expiresAt.getTime() - Date.now()) / HOUR_MS);
+  const days = Math.floor(hours / HOURS_PER_DAY);
+  const [count, unit] = days > 0 ? [days, "day"] : [hours, "hour"];
+  return `${count} ${unit}${count === 1 ? "" : "s"} left`;
+}
 
 export default async function InviteUserPage() {
   await requireRole("ADMIN");
 
-  const pendingInvitations = await getPendingInvitations();
-  const someNeverExpire = pendingInvitations.some((i) => i.expiresAt.getUTCFullYear() >= 9999);
+  const pending = await getPendingInvitations();
+  const invitations = pending.map(({ id, email, role, expiresAt, inviter }) => ({
+    id,
+    email,
+    role,
+    invitedBy: inviter.name || inviter.email,
+    expires: timeLeft(expiresAt),
+  }));
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-[var(--st-fg)]">Invite User</h2>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Send an invitation to a new user with a pre-assigned role.
-          </p>
-        </div>
-        <Link
-          href="/admin/users"
-          className="rounded-md border border-[var(--st-border)] bg-[var(--st-surface)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] hover:bg-[var(--st-bg)]"
-        >
-          Back to Users
-        </Link>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        level="h2"
+        title="Invite User"
+        description="Send an invitation to a new user with a pre-assigned role."
+        back={{ href: "/admin/users", label: "Back to Users" }}
+      />
 
-      <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-        <h3 className="text-lg font-medium text-[var(--st-fg)] mb-4">
-          New Invitation
-        </h3>
+      <Section title="New Invitation">
         <InviteForm />
-      </div>
+      </Section>
 
-      {pendingInvitations.length > 0 && (
-        <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-          <h3 className="text-lg font-medium text-[var(--st-fg)] mb-4">
-            Pending Invitations ({pendingInvitations.length})
-          </h3>
-          <InvitationsList invitations={pendingInvitations} />
-        </div>
+      {invitations.length > 0 && (
+        <Section title={`Pending Invitations (${invitations.length})`}>
+          <InvitationsList invitations={invitations} />
+        </Section>
       )}
 
-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
-        <p className="text-sm text-blue-800">
-          <strong>Note:</strong>{" "}
-          {someNeverExpire
+      <Alert role={undefined} variant="info">
+        <AlertDescription>
+          {pending.some(({ expiresAt }) => neverExpires(expiresAt))
             ? 'Invitations expire after 7 days unless marked "Does not expire".'
             : "Invitations expire after 7 days."}{" "}
-          The invited user
-          will receive the assigned role when they sign up using the invitation link.
-        </p>
-      </div>
+          The invited user gets the assigned role when they sign up with the invitation link.
+        </AlertDescription>
+      </Alert>
     </div>
   );
 }
-

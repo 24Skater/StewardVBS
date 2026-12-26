@@ -32,7 +32,8 @@ export async function GET(req: Request) {
   }
 
   // Return only a boolean — never expose timing info to unauthenticated callers
-  const locked = await isAccountLocked(email);
+  // Failures are recorded in lower case.
+  const locked = await isAccountLocked(email.toLowerCase());
 
   return NextResponse.json({ locked });
 }

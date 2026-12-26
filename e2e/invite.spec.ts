@@ -24,7 +24,7 @@ test("says nothing was emailed, keeps the link and confirms the copy", async ({ 
   const link = await page.getByLabel("Invitation link").inputValue();
   expect(link).toContain("/auth/register?token=");
   await page.getByRole("button", { name: "Copy link" }).press("Enter");
-  await expect(result).toContainText("Link copied");
+  await expect(result).toContainText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
 });
 
@@ -63,6 +63,32 @@ test("says when a cancel fails", async ({ page }) => {
   await page.route("**/api/admin/invite?id=*", (route) => route.fulfill({ status: 500, body: "{}" }));
   await cancel.click();
   await expect(page.getByRole("alert").filter({ hasText: "Could not cancel" })).toBeVisible();
+});
+
+test("says so when the invitation was used before it was cancelled", async ({ page }) => {
+  const { email, cancel } = await resendThenFindRow(page);
+  // Somebody else's cancel, which this page has not heard of.
+  const id = await page.evaluate(async (wanted) => {
+    const { invitations } = await (await fetch("/api/admin/invite")).json();
+    return invitations.find((invitation: { email: string }) => invitation.email === wanted).id;
+  }, email);
+  await page.request.delete(`/api/admin/invite?id=${id}`);
+
+  await cancel.click();
+  await expect(page.getByRole("row").filter({ hasText: email })).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: `Could not cancel the invitation for ${email}` })).toBeVisible();
+});
+
+test("selects the link when the browser will not copy it", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await invite(page, address());
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.getByText("Not copied. It is selected: copy it yourself.")).toBeVisible();
+  const link = page.getByLabel("Invitation link");
+  const selected = await link.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart!, input.selectionEnd!));
+  expect(selected).toBe(await link.inputValue());
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 
 /** Invites somebody, then registers and signs them in from a browser of their own. */

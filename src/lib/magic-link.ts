@@ -1,4 +1,5 @@
 import 'server-only'
+import { churchMail, mailBrand } from './church-mail'
 import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { isLocalPasswordLoginAllowed, ssoConfig } from './sso'
@@ -55,7 +56,8 @@ export async function redirectTarget({ url, baseUrl }: { url: string; baseUrl: s
  * Throws when nothing was delivered, so nobody is told to check their email.
  */
 export async function sendMagicLink(identifier: string, authUrl: string): Promise<void> {
-  const base = linkBase((await currentOrg())?.slug)
+  const church = await currentOrg()
+  const base = linkBase(church?.slug)
   const url = base ? moveTo(base, authUrl) : authUrl
   if (!process.env.EMAIL_SERVER && !isEmailSetUp()) {
     if (process.env.NODE_ENV !== 'production' || !hasOtherWayIn()) {
@@ -72,14 +74,17 @@ export async function sendMagicLink(identifier: string, authUrl: string): Promis
   }
 
   const { host } = new URL(url)
+  const brand = await mailBrand(church?.orgId)
   try {
     await sendMail(
-      {
+      churchMail(brand, {
         to: identifier,
-        subject: `Sign in to ${host}`,
-        text: `Sign in to ${host}\n\n${url}\n\n`,
-        html: `<p>Sign in to ${host}</p><p><a href="${url}">${url}</a></p>`,
-      },
+        subject: `Sign in to ${brand.siteName}`,
+        opening: `Use this link to sign in to ${host}.`,
+        action: 'Sign in',
+        link: url,
+        closing: 'It works once, within 24 hours. If you did not ask for it, you can ignore this email.',
+      }),
       { url: process.env.EMAIL_SERVER },
     )
   } catch (error) {

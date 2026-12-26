@@ -51,6 +51,11 @@ describe("GET /api/auth/check-lockout", () => {
     expect(body.locked).toBe(true);
   });
 
+  it("asks about the address the way failures are recorded", async () => {
+    await GET(makeRequest("Ada@Example.com"));
+    expect(isAccountLocked).toHaveBeenLastCalledWith("ada@example.com");
+  });
+
   it("returns 429 when rate limit is exceeded", async () => {
     vi.mocked(checkRateLimit).mockResolvedValueOnce({
       success: false,
