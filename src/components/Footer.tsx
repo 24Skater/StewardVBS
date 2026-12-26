@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useBranding, formatAddress } from "./BrandingProvider";
 
 function FacebookIcon({ className }: { className?: string }) {
@@ -47,9 +46,9 @@ export default function Footer() {
   // Minimal footer if no church info is configured
   if (!hasContent && !branding.footerText) {
     return (
-      <footer className="border-t border-[var(--st-border)] bg-[var(--st-surface)] py-4">
+      <footer className="border-t border-border bg-surface py-4 print:hidden">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="text-center text-xs text-[var(--st-muted)]">
+          <p className="text-center text-xs text-muted">
             © {currentYear} {branding.siteName}. Powered by Steward VBS.
           </p>
         </div>
@@ -58,7 +57,7 @@ export default function Footer() {
   }
 
   return (
-    <footer className="bg-gray-900 text-white">
+    <footer className="border-t border-border bg-surface text-foreground print:hidden">
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid gap-8 md:grid-cols-3">
           {/* Logo and Church Info */}
@@ -67,35 +66,35 @@ export default function Footer() {
               {branding.logoUrl && (
                 <img
                   src={branding.logoUrl}
-                  alt="Logo"
-                  className="h-10 w-auto brightness-0 invert"
+                  alt=""
+                  className="h-10 w-auto"
                 />
               )}
               <div>
-                <h3 className="font-semibold text-lg">
+                <h2 className="font-semibold text-lg">
                   {branding.churchName || branding.siteName}
-                </h3>
+                </h2>
                 {branding.tagline && (
-                  <p className="text-sm text-gray-400">{branding.tagline}</p>
+                  <p className="text-sm text-muted">{branding.tagline}</p>
                 )}
               </div>
             </div>
             {address && (
-              <p className="text-sm text-gray-400 mb-2">{address}</p>
+              <p className="text-sm text-muted mb-2">{address}</p>
             )}
           </div>
 
           {/* Contact Info */}
           {hasContactInfo && (
             <div>
-              <h4 className="font-semibold mb-4">Contact Us</h4>
-              <div className="space-y-2 text-sm text-gray-400">
+              <h2 className="font-semibold mb-4">Contact Us</h2>
+              <div className="space-y-2 text-sm text-muted">
                 {branding.churchPhone && (
                   <p>
-                    <span className="text-gray-500">Phone:</span>{" "}
+                    <span className="text-muted">Phone:</span>{" "}
                     <a
                       href={`tel:${branding.churchPhone}`}
-                      className="hover:text-white"
+                      className="hover:text-foreground"
                     >
                       {branding.churchPhone}
                     </a>
@@ -103,10 +102,10 @@ export default function Footer() {
                 )}
                 {branding.churchEmail && (
                   <p>
-                    <span className="text-gray-500">Email:</span>{" "}
+                    <span className="text-muted">Email:</span>{" "}
                     <a
                       href={`mailto:${branding.churchEmail}`}
-                      className="hover:text-white"
+                      className="hover:text-foreground"
                     >
                       {branding.churchEmail}
                     </a>
@@ -118,7 +117,7 @@ export default function Footer() {
                       href={branding.churchWebsite}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 hover:text-white"
+                      className="inline-flex items-center gap-1 hover:text-foreground"
                     >
                       <GlobeIcon className="h-4 w-4" />
                       Visit Our Website
@@ -132,14 +131,14 @@ export default function Footer() {
           {/* Social Links */}
           {hasSocialLinks && (
             <div>
-              <h4 className="font-semibold mb-4">Follow Us</h4>
+              <h2 className="font-semibold mb-4">Follow Us</h2>
               <div className="flex gap-4">
                 {branding.facebookUrl && (
                   <a
                     href={branding.facebookUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-gray-400 hover:text-white transition-colors"
+                    className="text-muted hover:text-foreground transition-colors"
                     aria-label="Facebook"
                   >
                     <FacebookIcon className="h-6 w-6" />
@@ -150,7 +149,7 @@ export default function Footer() {
                     href={branding.instagramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-gray-400 hover:text-white transition-colors"
+                    className="text-muted hover:text-foreground transition-colors"
                     aria-label="Instagram"
                   >
                     <InstagramIcon className="h-6 w-6" />
@@ -161,7 +160,7 @@ export default function Footer() {
                     href={branding.youtubeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-gray-400 hover:text-white transition-colors"
+                    className="text-muted hover:text-foreground transition-colors"
                     aria-label="YouTube"
                   >
                     <YouTubeIcon className="h-6 w-6" />
@@ -173,13 +172,13 @@ export default function Footer() {
         </div>
 
         {/* Bottom Bar */}
-        <div className="mt-8 border-t border-gray-800 pt-6">
+        <div className="mt-8 border-t border-border pt-6">
           <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-            <p className="text-sm text-gray-400">
+            <p className="text-sm text-muted">
               {branding.footerText || `© ${currentYear} ${branding.churchName || branding.siteName}. All rights reserved.`}
             </p>
-            <p className="text-xs text-gray-500">
-              Powered by <span className="text-gray-400">Steward VBS</span>
+            <p className="text-xs text-muted">
+              Powered by Steward VBS
             </p>
           </div>
         </div>

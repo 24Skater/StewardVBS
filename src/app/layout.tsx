@@ -75,12 +75,12 @@ export default async function RootLayout({
   }
 
   return (
-    <html lang="en" data-theme="vbs">
+    <html lang="en" data-product="vbs" data-theme="light">
       <body className="flex min-h-screen flex-col">
         <SessionProvider>
           <BrandingProvider settings={branding}>
             <Navigation />
-            <main className="flex-1 bg-[var(--st-bg)]">
+            <main className="flex-1">
               <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
                 {children}
               </div>

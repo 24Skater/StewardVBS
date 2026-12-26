@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { cn } from "@steward-apps/ui";
+import { isCurrent } from "./nav-links";
 
 export default function AdminNav() {
   const pathname = usePathname();
@@ -17,21 +19,24 @@ export default function AdminNav() {
   ];
 
   return (
-    <nav className="border-b border-[var(--st-border)]">
-      <div className="flex space-x-8">
-        {links.map((link) => {
-          const isActive = pathname === link.href || pathname?.startsWith(`${link.href}/`);
+    <nav aria-label="Admin" className="overflow-x-auto border-b border-border print:hidden">
+      <div className="flex gap-2">
+        {links.map(({ href, label }) => {
+          // Every admin page starts with /admin, so the dashboard has to match exactly.
+          const current = href === "/admin" ? pathname === href : isCurrent(pathname, href);
           return (
             <Link
-              key={link.href}
-              href={link.href}
-              className={`border-b-2 px-1 py-4 text-sm font-medium ${
-                isActive
-                  ? "border-[var(--st-primary)] text-[var(--st-primary)]"
-                  : "border-transparent text-[var(--st-muted)] hover:border-[var(--st-border)] hover:text-[var(--st-fg)]"
-              }`}
+              key={href}
+              href={href}
+              aria-current={current ? "page" : undefined}
+              className={cn(
+                "flex min-h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm font-medium",
+                current
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted hover:text-foreground"
+              )}
             >
-              {link.label}
+              {label}
             </Link>
           );
         })}
