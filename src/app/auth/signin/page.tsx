@@ -7,7 +7,7 @@ import { needsSetup } from "@/lib/setup";
 import SignInForm from "@/components/SignInForm";
 import SsoButton from "@/components/SsoButton";
 import { isEmailSetUp } from "@/lib/mail";
-import { isLocalPasswordLoginAllowed } from "@/lib/sso";
+import { isLocalPasswordLoginAllowed, isSsoConfigured, ssoButtonLabel } from "@/lib/sso";
 import { ArrowLeft } from "lucide-react";
 
 // Rendered per request: this page branches on needsSetup(), which reads the
@@ -25,6 +25,17 @@ function otherWayIn(): string {
     isLocalPasswordLoginAllowed() && "your password",
   ].filter(Boolean);
   return ways.length ? `Use ${ways.join(" or ")} instead.` : "Ask your administrator how to sign in.";
+}
+
+/** Read for each request, not at build time, so one built image serves any install. */
+function providerButtons() {
+  const { env } = process;
+  return {
+    sso: isSsoConfigured() ? ssoButtonLabel() : null,
+    google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    microsoft: Boolean(env.AZURE_AD_CLIENT_ID && env.AZURE_AD_CLIENT_SECRET),
+    passwords: isLocalPasswordLoginAllowed(),
+  };
 }
 
 export default async function SignInPage({
@@ -47,6 +58,7 @@ export default async function SignInPage({
   const resolvedParams = await searchParams;
   const setupComplete = resolvedParams.setup === "complete";
   const settings = await getSettings();
+  const { sso, ...buttons } = providerButtons();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--st-bg)]">
@@ -108,11 +120,11 @@ export default async function SignInPage({
         )}
 
         {/* Single sign-on, when this deployment has an identity provider */}
-        <SsoButton />
+        {sso && <SsoButton label={sso} />}
 
         {/* Sign In Form */}
         <Suspense fallback={<div className="text-center text-[var(--st-muted)]">Loading...</div>}>
-          <SignInForm />
+          <SignInForm {...buttons} />
         </Suspense>
 
         {/* Back to Home */}

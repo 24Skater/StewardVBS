@@ -55,6 +55,9 @@ registers that one callback with each provider it uses:
 | Microsoft | `<NEXTAUTH_URL>/api/auth/callback/microsoft-entra-id` | App registration, Web redirect URIs |
 | Steward ID (OIDC) | `<NEXTAUTH_URL>/api/auth/callback/auth0` | Application, Allowed Callback URLs |
 
+The main address is never treated as a church, even when it is shaped like one
+(`www-stewardvbs.app.<root>`).
+
 A sign-in begun on a church's address comes back to the main address, which passes
 it to that church to finish. No church needs registering. The main address and the
 church addresses must use the same scheme (https).

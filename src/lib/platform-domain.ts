@@ -83,6 +83,15 @@ export function linkBase(slug: string | null | undefined): string | null {
   return churchUrl(slug) ?? (process.env.NODE_ENV === 'production' ? null : 'http://localhost:3000')
 }
 
+/** The hostname people and providers are sent to, which is no church's even when shaped like one. */
+function mainHostname(): string | null {
+  try {
+    return new URL(process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').hostname
+  } catch {
+    return null
+  }
+}
+
 /**
  * The church slug in a Host header, or null.
  *
@@ -95,6 +104,7 @@ export function extractTenantSlug(host: string | undefined | null): string | nul
   if (!host || !root) return null
 
   const hostname = host.split(':')[0].trim().toLowerCase()
+  if (hostname === mainHostname()) return null
   const suffix = `.app.${root}`
   if (!hostname.endsWith(suffix)) return null
 

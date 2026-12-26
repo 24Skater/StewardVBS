@@ -3,6 +3,7 @@
 import { signIn } from "next-auth/react";
 
 interface SsoButtonProps {
+  label: string;
   callbackUrl?: string;
 }
 
@@ -13,15 +14,8 @@ interface SsoButtonProps {
  * recommendation — but on the same screen as every other way in, not behind a
  * disclosure. The paths below it are the ones that still work when the identity
  * provider does not, which is exactly when somebody will be hunting for them.
- *
- * `NEXT_PUBLIC_HAS_SSO` is derived in `next.config.mjs` from `AUTH0_ISSUER`, so
- * the operator sets one variable rather than remembering to keep two in step.
  */
-export default function SsoButton({ callbackUrl = "/dashboard" }: SsoButtonProps) {
-  if (process.env.NEXT_PUBLIC_HAS_SSO !== "true") return null;
-
-  const label = process.env.NEXT_PUBLIC_SSO_LABEL || "Continue with Steward ID";
-
+export default function SsoButton({ label, callbackUrl = "/dashboard" }: SsoButtonProps) {
   return (
     <div className="space-y-3">
       <button

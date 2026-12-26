@@ -9,7 +9,7 @@ const { at, stub } = vi.hoisted(() => {
   Object.assign(process.env, {
     PLATFORM_ROOT_DOMAIN: 'example.test',
     NEXTAUTH_SECRET: 'church-callback-test-secret',
-    NEXTAUTH_URL: 'https://main.example.test',
+    NEXTAUTH_URL: 'https://www-stewardvbs.app.example.test',
     AUTH0_ISSUER: 'https://id.example.test',
     AUTH0_CLIENT_ID: 'vbs',
     AUTH0_CLIENT_SECRET: 'stub',
@@ -31,8 +31,10 @@ import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/auth/[...nextauth]/route'
 import { unscopedPrisma as db } from '@/lib/prisma-unscoped'
 import { churchSignIn } from '@/lib/church-callback'
+import { extractTenantSlug } from '@/lib/platform-domain'
+import { middleware } from '@/middleware'
 
-const MAIN = 'https://main.example.test'
+const MAIN = 'https://www-stewardvbs.app.example.test'
 const run = `t237-${Date.now()}`
 const email = `${run}@example.org`
 const slugA = `${run}-a`
@@ -73,14 +75,16 @@ async function stubProviders() {
 
 /** A browser at one address. Each address keeps its own cookies. */
 function browser(slug: string | null) {
-  const host = slug ? hostOf(slug) : 'main.example.test'
+  const host = slug ? hostOf(slug) : new URL(MAIN).host
   const jar = new Map<string, string>()
   return {
     jar,
     async send(path: string, body?: Record<string, string>, extra?: Record<string, string>) {
-      at.slug = slug ?? ''
+      // As the middleware reads it, from the Host header.
+      const named = extractTenantSlug(host)
+      at.slug = named ?? ''
       const headers = new Headers({ ...extra, host, cookie: [...jar].map((c) => c.join('=')).join('; ') })
-      if (slug) headers.set('x-steward-org-slug', slug)
+      if (named) headers.set('x-steward-org-slug', named)
       if (body) headers.set('content-type', 'application/x-www-form-urlencoded')
       const request = new NextRequest(`https://${host}${path}`, {
         method: body ? 'POST' : 'GET',
@@ -159,6 +163,41 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     expect(tokenRequests[0].get('code_verifier')).toBeTruthy()
   })
 
+  // What a provider sends when the person cancels, or it fails: no code, but the state.
+  it.each(['access_denied', 'server_error'])(
+    'takes %s back to the church and reports it there',
+    async (error) => {
+      await stubProviders()
+      const church = browser(slugA)
+      await start(church, 'auth0')
+      const query = `?error=${error}&state=${slugA}`
+      const hop = await browser(null).send(`/api/auth/callback/auth0${query}`)
+      expect(hop.headers.get('location')).toBe(`https://${hostOf(slugA)}/api/auth/callback/auth0${query}`)
+      const done = await church.send(`/api/auth/callback/auth0${query}`)
+      expect(done.headers.get('location')).toMatch(new RegExp(`^https://${hostOf(slugA)}/auth/`))
+      expect(hasSession(church.jar)).toBe(false)
+    },
+  )
+
+  it('takes a sign-in that took too long back to the church and reports it there', async () => {
+    await stubProviders()
+    // The cookies the sign-in began with have expired.
+    const hop = await browser(null).send(`/api/auth/callback/auth0?code=c1&state=${slugA}`)
+    expect(hop.status).toBe(302)
+    const done = await browser(slugA).send(`/api/auth/callback/auth0?code=c1&state=${slugA}`)
+    expect(done.headers.get('location')).toMatch(new RegExp(`^https://${hostOf(slugA)}/auth/error`))
+  })
+
+  it.each([
+    [new URL(MAIN).host, hostOf(slugA), null],
+    [hostOf(slugA), new URL(MAIN).host, slugA],
+  ])('reads the church from Host alone (%s, forwarded as %s)', (host, forwarded, church) => {
+    const request = new NextRequest(`${MAIN}/api/auth/callback/auth0`, {
+      headers: { host, 'x-forwarded-host': forwarded, 'x-steward-org-slug': slugB },
+    })
+    expect(middleware(request).headers.get('x-middleware-request-x-steward-org-slug')).toBe(church)
+  })
+
   it('does not sign in at another church, and reports the failure there', async () => {
     await stubProviders()
     await start(browser(slugA), 'auth0')
@@ -201,7 +240,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
       const res = await browser(null).send(
         `/api/auth/callback/auth0?code=c1&state=${encodeURIComponent(state)}`,
       )
-      expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
+      expect(new URL(res.headers.get('location')!).host).toBe(new URL(MAIN).host)
     },
   )
 
@@ -211,7 +250,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     await db.org.create({ data: { id, slug, name: slug } })
     try {
       const res = await browser(null).send(`/api/auth/callback/auth0?code=c1&state=${slug}`)
-      expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
+      expect(new URL(res.headers.get('location')!).host).toBe(new URL(MAIN).host)
     } finally {
       await db.org.delete({ where: { id } })
     }
@@ -221,7 +260,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('provider sign-in on a church ad
     vi.stubEnv('PLATFORM_ROOT_DOMAIN', '')
     try {
       const res = await browser(null).send(`/api/auth/callback/auth0?code=c1&state=${slugA}`)
-      expect(new URL(res.headers.get('location')!).host).toBe('main.example.test')
+      expect(new URL(res.headers.get('location')!).host).toBe(new URL(MAIN).host)
     } finally {
       vi.unstubAllEnvs()
     }
