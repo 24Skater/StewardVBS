@@ -1,6 +1,6 @@
 import 'server-only'
 import { isIP } from 'node:net'
-import nodemailer from 'nodemailer'
+import nodemailer, { type SendMailOptions } from 'nodemailer'
 
 const TIMEOUTS = {
   connectionTimeout: 10_000,
@@ -64,11 +64,12 @@ export function signInUrl(url: string): string {
   return added ? `${url}${url.includes('?') ? '&' : '?'}${added}` : url
 }
 
-interface Mail {
+export interface Mail {
   to: string
   subject: string
   text: string
   html?: string
+  attachments?: SendMailOptions['attachments']
 }
 
 /** `signIn` marks a sign-in link, and carries `EMAIL_SERVER` when that is set. */

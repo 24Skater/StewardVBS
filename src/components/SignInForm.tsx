@@ -1,261 +1,138 @@
 "use client";
 
+import { useState } from "react";
 import { signIn } from "next-auth/react";
-import { useState, useEffect } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Alert, AlertDescription, Button } from "@steward-apps/ui";
+import ActionForm from "./ActionForm";
 import OAuthButtons from "./OAuthButtons";
-
-type AuthMode = "magic-link" | "password";
+import { TextField } from "./form-fields";
 
 interface SignInFormProps {
   google: boolean;
   microsoft: boolean;
   /** Email and password, unless this install has turned it off. */
   passwords: boolean;
+  /** Whether a link sent by email could arrive. */
+  emailLinks: boolean;
 }
 
-export default function SignInForm({ google, microsoft, passwords }: SignInFormProps) {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [authMode, setAuthMode] = useState<AuthMode>(
-    passwords ? "password" : "magic-link"
+const FAILED = "Sign in failed. Please try again.";
+const LOCKED = "Too many failed attempts. Wait 15 minutes, then try again.";
+
+/** What just happened, for somebody sent here from another page. */
+function arrivalNotice(params: URLSearchParams | null): string | null {
+  if (params?.get("setup") === "complete") return "Setup complete! Sign in with your new admin account.";
+  if (params?.get("registered") === "true") return "Account created successfully! You can now sign in.";
+  if (params?.get("joined") === "true") return "You have joined. Sign in to continue.";
+  if (params?.get("message") === "password-reset") return "Your password is changed. Sign in with the new one.";
+  return null;
+}
+
+async function isLocked(email: string): Promise<boolean> {
+  try {
+    const response = await fetch(`/api/auth/check-lockout?email=${encodeURIComponent(email)}`);
+    return response.ok && (await response.json()).locked === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Both return the sentence to show when nobody was signed in. */
+export async function sendLink(email: string): Promise<string | undefined> {
+  const result = await signIn("email", { email, redirect: false });
+  // Auth.js reports a link it could not send as "Configuration".
+  if (result?.error) return "We could not email a sign-in link. Try again later, or sign in another way.";
+}
+
+export async function checkPassword(email: string, password: string): Promise<string | undefined> {
+  const result = await signIn("credentials", { email, password, redirect: false });
+  if (result?.error) return (await isLocked(email)) ? LOCKED : "Invalid email or password";
+  if (!result?.ok) return FAILED;
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <Alert variant="success">
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   );
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const [lockoutMessage, setLockoutMessage] = useState<string | null>(null);
+}
 
-  // Show success message if user just registered
-  const justRegistered = searchParams?.get("registered") === "true";
-  const justJoined = searchParams?.get("joined") === "true";
+export default function SignInForm({ google, microsoft, passwords, emailLinks }: SignInFormProps) {
+  const router = useRouter();
+  const notice = arrivalNotice(useSearchParams());
+  const [byPassword, setByPassword] = useState(passwords);
+  const [email, setEmail] = useState("");
+  const [linkSent, setLinkSent] = useState(false);
 
-  // Check for account lockout
-  useEffect(() => {
-    if (email) {
-      checkLockoutStatus(email);
-    }
-  }, [email]);
-
-  async function checkLockoutStatus(email: string) {
+  async function submit(form: FormData): Promise<string | undefined> {
+    // Read from the form, so what a password manager filled in counts.
+    const address = String(form.get("email"));
     try {
-      const response = await fetch(`/api/auth/check-lockout?email=${encodeURIComponent(email)}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.locked) {
-          const minutes = Math.ceil((data.remaining || 0) / 60);
-          setLockoutMessage(
-            `Account locked due to too many failed attempts. Please try again in ${minutes} minute${minutes !== 1 ? "s" : ""}.`
-          );
-        } else {
-          setLockoutMessage(null);
-        }
-      }
+      const refusal = byPassword
+        ? await checkPassword(address, String(form.get("password")))
+        : await sendLink(address);
+      if (refusal) return refusal;
     } catch {
-      // Ignore errors checking lockout status
+      return FAILED;
     }
-  }
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setIsLoading(true);
-    setError(null);
-    setSuccess(false);
-    setLockoutMessage(null);
-
-    // Read directly from the DOM so password-manager autofill is captured
-    const form = e.currentTarget;
-    const emailValue = (form.elements.namedItem("email") as HTMLInputElement)?.value || email;
-    const passwordValue = (form.elements.namedItem("password") as HTMLInputElement)?.value || password;
-
-    try {
-      if (authMode === "magic-link") {
-        const result = await signIn("email", {
-          email: emailValue,
-          redirect: false,
-        });
-
-        if (result?.error) {
-          // "Configuration" is what Auth.js calls a link it could not send.
-          setError(
-            result.error === "Configuration"
-              ? "We could not email a sign-in link. Try again later, or sign in another way."
-              : result.error
-          );
-          // Re-check lockout status after failed attempt
-          if (email) {
-            await checkLockoutStatus(email);
-          }
-        } else {
-          setSuccess(true);
-        }
-      } else {
-        // Password authentication
-        const result = await signIn("credentials", {
-          email: emailValue,
-          password: passwordValue,
-          redirect: false,
-        });
-
-        console.log("Sign in result:", result);
-
-        if (result?.error) {
-          setError("Invalid email or password");
-          if (emailValue) {
-            await checkLockoutStatus(emailValue);
-          }
-        } else if (result?.ok) {
-          // Successful login - redirect to dashboard
-          router.push("/dashboard");
-          router.refresh();
-        } else {
-          // Unexpected result
-          setError("Sign in failed. Please try again.");
-        }
-      }
-    } catch {
-      setError("An unexpected error occurred. Please try again.");
-    } finally {
-      setIsLoading(false);
+    if (!byPassword) {
+      setLinkSent(true);
+      return;
     }
+    router.push("/dashboard");
+    router.refresh();
   }
 
-  if (success && authMode === "magic-link") {
-    return (
-      <div className="rounded-md bg-green-50 p-4">
-        <p className="text-sm text-green-800">
-          Check your email for a sign-in link. The link will expire in 24 hours.
-        </p>
-      </div>
-    );
-  }
+  if (linkSent) return <Notice>Check your email for a sign-in link. The link will expire in 24 hours.</Notice>;
+
+  const way = (label: string, isPassword: boolean) => (
+    <Button
+      type="button"
+      variant={byPassword === isPassword ? "primary" : "ghost"}
+      aria-pressed={byPassword === isPassword}
+      className="min-h-11 flex-1"
+      onClick={() => setByPassword(isPassword)}
+    >
+      {label}
+    </Button>
+  );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {justRegistered && (
-        <div className="rounded-md bg-green-50 p-4">
-          <p className="text-sm text-green-800">
-            Account created successfully! You can now sign in.
-          </p>
+    <div className="space-y-6">
+      {notice && <Notice>{notice}</Notice>}
+      {passwords && emailLinks && (
+        <div role="group" aria-label="How to sign in" className="flex gap-1 rounded-md border border-border p-1">
+          {way("Password", true)}
+          {way("Emailed link", false)}
         </div>
       )}
-      {justJoined && (
-        <div className="rounded-md bg-green-50 p-4">
-          <p className="text-sm text-green-800">You have joined. Sign in to continue.</p>
-        </div>
-      )}
-      {lockoutMessage && (
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">{lockoutMessage}</p>
-        </div>
-      )}
-      {error && (
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">{error}</p>
-        </div>
-      )}
-
-      {/* Auth Mode Toggle. Only a toggle when there are two modes to pick. */}
-      <div
-        className="flex rounded-md border border-[var(--st-border)] p-1"
-        hidden={!passwords}
-      >
-        <button
-          type="button"
-          onClick={() => setAuthMode("magic-link")}
-          className={`flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors ${
-            authMode === "magic-link"
-              ? "bg-[var(--st-primary)] text-white"
-              : "bg-transparent text-[var(--st-muted)]"
-          }`}
-        >
-          Magic Link
-        </button>
-        <button
-          type="button"
-          onClick={() => setAuthMode("password")}
-          className={`flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors ${
-            authMode === "password"
-              ? "bg-[var(--st-primary)] text-white"
-              : "bg-transparent text-[var(--st-muted)]"
-          }`}
-        >
-          Password
-        </button>
-      </div>
-
-      <div>
-        <label
-          htmlFor="email"
-          className="block text-sm font-medium text-[var(--st-fg)]"
-        >
-          Email address
-        </label>
-        <input
-          id="email"
+      {/* Drawn again for the other way in, so what it refused goes with it. */}
+      <ActionForm key={String(byPassword)} action={submit} submitLabel={byPassword ? "Sign in" : "Email me a link"} wide>
+        <TextField
           name="email"
+          label="Email address"
           type="email"
           autoComplete="email"
           required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--st-primary)]"
-          placeholder="you@example.com"
+          defaultValue={email}
+          onChange={(event) => setEmail(event.target.value)}
         />
-      </div>
-
-      {authMode === "password" && (
-        <div>
-          <label
-            htmlFor="password"
-            className="block text-sm font-medium text-[var(--st-fg)]"
-          >
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--st-primary)]"
-            placeholder="••••••••"
-          />
-        </div>
+        {byPassword && (
+          <TextField name="password" label="Password" type="password" autoComplete="current-password" required />
+        )}
+      </ActionForm>
+      {byPassword && (
+        <Link
+          href="/auth/forgot-password"
+          className="flex min-h-11 items-center justify-center text-sm font-medium text-link hover:underline"
+        >
+          Forgot password?
+        </Link>
       )}
-
-      <button
-        type="submit"
-        disabled={isLoading}
-        className="w-full rounded-md bg-[var(--st-primary)] px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-[var(--st-primary)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {isLoading
-          ? authMode === "magic-link"
-            ? "Sending..."
-            : "Signing in..."
-          : authMode === "magic-link"
-          ? "Send magic link"
-          : "Sign in"}
-      </button>
-
-      {authMode === "password" && (
-        <div className="flex flex-col gap-2 text-center text-sm text-[var(--st-muted)]">
-          <p>
-            <Link
-              href="/auth/forgot-password"
-              className="font-medium text-[var(--st-primary)] hover:opacity-80"
-            >
-              Forgot password?
-            </Link>
-          </p>
-        </div>
-      )}
-
       <OAuthButtons google={google} microsoft={microsoft} />
-    </form>
+    </div>
   );
 }

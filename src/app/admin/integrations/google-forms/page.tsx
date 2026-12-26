@@ -10,7 +10,7 @@ import { requireRole } from "@/lib/auth";
 import { getSettings, updateSettings, generateWebhookSecret } from "@/lib/settings";
 import { isWebAddress } from "@/lib/branding-form";
 import { ValidationError } from "@/lib/errors";
-import CopyButton from "./CopyButton";
+import CopyButton from "@/components/CopyButton";
 import { currentOrg } from "@/lib/org-resolve";
 import { linkBase } from "@/lib/platform-domain";
 import { sentenceIfRefused } from "@/lib/team";
