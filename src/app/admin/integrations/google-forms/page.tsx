@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { getSettings, updateSettings, generateWebhookSecret } from "@/lib/settings";
+import { isWebAddress } from "@/lib/branding-form";
+import { ValidationError } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import CopyButton from "./CopyButton";
 import { currentOrg } from "@/lib/org-resolve";
@@ -27,6 +29,9 @@ async function updateGoogleFormsSettings(formData: FormData) {
   await requireRole("ADMIN");
   
   const googleFormsUrl = formData.get("googleFormsUrl")?.toString().trim() || null;
+  if (googleFormsUrl && !isWebAddress(googleFormsUrl)) {
+    throw new ValidationError("The form's address must start with https://");
+  }
   const googleFormsAutoApprove = formData.get("googleFormsAutoApprove") === "on";
   
   await updateSettings({

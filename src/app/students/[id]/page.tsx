@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
+import { ageOn } from "@/lib/date-utils";
 import { emergencyContactsOf, parentsOf } from "@/lib/student-contacts";
 import PageHeader from "@/components/PageHeader";
 import Section from "@/components/Section";
@@ -87,10 +88,7 @@ export default async function StudentProfile({ params }: Props) {
   const checkInBound = checkInAction.bind(null, id);
   const togglePaidBound = togglePaidAction.bind(null, id);
 
-  // Calculate age if DOB is available
-  const age = student.dateOfBirth
-    ? Math.floor((Date.now() - new Date(student.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
-    : null;
+  const age = student.dateOfBirth && ageOn(new Date(), student.dateOfBirth);
 
   const eventName = activeEvent
     ? ` • Active event: ${activeEvent.year}${activeEvent.theme ? ` – ${activeEvent.theme}` : ""}`

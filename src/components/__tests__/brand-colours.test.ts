@@ -8,6 +8,13 @@ import { describe, expect, it } from 'vitest'
 const FINISHED = [
   'src/app/layout.tsx',
   'src/app/admin/layout.tsx',
+  'src/app/admin/settings/BrandingForm.tsx',
+  'src/app/admin/settings/BrandingPreview.tsx',
+  'src/app/admin/settings/LogoField.tsx',
+  'src/app/admin/settings/actions.ts',
+  'src/app/admin/settings/page.tsx',
+  'src/app/students/[id]/badge/BadgeCard.tsx',
+  'src/app/students/[id]/badge/page.tsx',
   'src/components/AdminNav.tsx',
   'src/components/Footer.tsx',
   'src/components/FormContactNotice.tsx',
