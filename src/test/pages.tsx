@@ -61,3 +61,14 @@ export function formOf(values: Record<string, string>): FormData {
   Object.entries(values).forEach(([name, value]) => form.set(name, value))
   return form
 }
+
+/** Run `check` as a server in another time zone would. Unsetting TZ does not undo it, so it is set back. */
+export async function inZone<T>(zone: string, check: () => T | Promise<T>): Promise<T> {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+  process.env.TZ = zone
+  try {
+    return await check()
+  } finally {
+    process.env.TZ = timeZone
+  }
+}

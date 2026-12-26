@@ -1,14 +1,17 @@
-import { prisma } from "@/lib/prisma";
-import { getActiveEvent } from "@/lib/event";
-import { requireRole } from "@/lib/auth";
-import { getCategories } from "@/lib/categories";
-import { toDateTimeLocal } from "@/lib/date-utils";
-import Link from "next/link";
+import { Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
+import ActionForm from "@/components/ActionForm";
 import CategorySelect from "@/components/CategorySelect";
+import ConfirmButton from "@/components/ConfirmButton";
+import NoActiveEvent from "@/components/NoActiveEvent";
+import PageHeader from "@/components/PageHeader";
+import Section from "@/components/Section";
+import { TextField, TextareaField } from "@/components/form-fields";
+import { requireRole } from "@/lib/auth";
+import { MAX_LOCATION_LENGTH, MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from "@/lib/constants";
+import { timeRange } from "@/lib/date-utils";
+import { getActiveEvent } from "@/lib/event";
+import { prisma } from "@/lib/prisma";
 import { createSession, deleteSession } from "./actions";
-import { Button } from "@steward-apps/ui";
-
-/* ───────────────── Page ───────────────── */
 
 export default async function SchedulePage() {
   await requireRole("STAFF");
@@ -17,18 +20,7 @@ export default async function SchedulePage() {
   try {
     event = await getActiveEvent();
   } catch (error) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-3xl font-bold text-[var(--st-fg)]">Schedule</h1>
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">
-            {error instanceof Error
-              ? error.message
-              : "No active event found. Please activate an event in the admin panel."}
-          </p>
-        </div>
-      </div>
-    );
+    return <NoActiveEvent title="Schedule" error={error} />;
   }
 
   const sessions = await prisma.scheduleSession.findMany({
@@ -38,101 +30,74 @@ export default async function SchedulePage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-bold text-[var(--st-fg)]">Schedule</h1>
-      <p className="text-sm text-[var(--st-muted)]">
-        Event {event.year} {event.theme ? `• ${event.theme}` : ""}
-      </p>
+      <PageHeader title="Schedule" description={[event.year, event.theme].filter(Boolean).join(" • ")} />
 
-      {/* Add session form */}
-      <form
-        action={createSession}
-        className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-4 space-y-3"
-      >
-        <h2 className="text-lg font-semibold">Add Session</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <input
-            name="title"
-            required
-            placeholder="Session title"
-            className="rounded-md border border-[var(--st-border)] px-3 py-2 bg-[var(--st-bg)] text-[var(--st-fg)]"
-          />
-          <input
-            name="start"
-            type="datetime-local"
-            required
-            className="rounded-md border border-[var(--st-border)] px-3 py-2 bg-[var(--st-bg)] text-[var(--st-fg)]"
-          />
-          <input
-            name="end"
-            type="datetime-local"
-            required
-            className="rounded-md border border-[var(--st-border)] px-3 py-2 bg-[var(--st-bg)] text-[var(--st-fg)]"
-          />
-          <input
-            name="location"
-            placeholder="Location"
-            className="rounded-md border border-[var(--st-border)] px-3 py-2 bg-[var(--st-bg)] text-[var(--st-fg)]"
-          />
-          <CategorySelect />
-          <textarea
-            name="notes"
-            rows={2}
-            placeholder="Notes"
-            className="sm:col-span-2 lg:col-span-3 rounded-md border border-[var(--st-border)] px-3 py-2 bg-[var(--st-bg)] text-[var(--st-fg)]"
-          />
-        </div>
-        <Button type="submit" variant="primary">
-          Add
-        </Button>
-      </form>
+      <Section title="Add Session">
+        <ActionForm action={createSession} submitLabel="Add Session" clears>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <TextField name="title" label="Title" required maxLength={MAX_TITLE_LENGTH} />
+            <TextField name="start" label="Starts" type="datetime-local" required />
+            <TextField name="end" label="Ends" type="datetime-local" required />
+            <TextField name="location" label="Location" maxLength={MAX_LOCATION_LENGTH} />
+            <CategorySelect eventId={event.id} />
+            <TextareaField
+              name="notes"
+              label="Notes"
+              rows={2}
+              maxLength={MAX_NOTES_LENGTH}
+              className="sm:col-span-2 lg:col-span-3"
+            />
+          </div>
+        </ActionForm>
+      </Section>
 
-      {/* List existing sessions */}
-      <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] overflow-hidden">
-        <table className="min-w-full">
-          <thead className="bg-[var(--st-bg)]">
-            <tr className="text-left text-sm text-[var(--st-muted)]">
-              <th className="px-4 py-2">Title</th>
-              <th className="px-4 py-2">Time</th>
-              <th className="px-4 py-2">Location</th>
-              <th className="px-4 py-2">Group</th>
-              <th className="px-4 py-2">Notes</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sessions.map((s) => (
-              <tr key={s.id} className="border-t text-sm">
-                <td className="px-4 py-2">{s.title}</td>
-                <td className="px-4 py-2">
-                  {new Date(s.start).toLocaleString()} –{" "}
-                  {new Date(s.end).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </td>
-                <td className="px-4 py-2">{s.location ?? "—"}</td>
-                <td className="px-4 py-2">{s.group ?? "All"}</td>
-                <td className="px-4 py-2">{s.notes ?? "—"}</td>
-                <td className="px-4 py-2 text-right">
-                  <form action={deleteSession}>
-                    <input type="hidden" name="id" value={s.id} />
-                    <Button type="submit" variant="destructive" size="sm">
-                      Delete
-                    </Button>
-                  </form>
-                </td>
-              </tr>
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Session</TableHead>
+              <TableHead>Time</TableHead>
+              <TableHead className="hidden sm:table-cell">Location</TableHead>
+              <TableHead className="hidden sm:table-cell">Group</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sessions.map((session) => (
+              <TableRow key={session.id}>
+                <TableCell className="wrap-anywhere">
+                  <span className="font-medium text-foreground">{session.title}</span>
+                  {session.notes && <span className="block text-muted">{session.notes}</span>}
+                  <span className="block text-muted sm:hidden">
+                    {[session.location, session.group || "All groups"].filter(Boolean).join(" • ")}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  {session.start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                  <span className="block text-muted">{timeRange(session)}</span>
+                </TableCell>
+                <TableCell className="hidden wrap-anywhere sm:table-cell">{session.location}</TableCell>
+                <TableCell className="hidden wrap-anywhere sm:table-cell">{session.group || "All"}</TableCell>
+                <TableCell className="text-right">
+                  <ConfirmButton
+                    action={deleteSession.bind(null, session.id)}
+                    confirmMessage={`Delete ${session.title}? This cannot be undone.`}
+                  >
+                    Delete<span className="sr-only"> {session.title}</span>
+                  </ConfirmButton>
+                </TableCell>
+              </TableRow>
             ))}
             {sessions.length === 0 && (
-              <tr>
-                <td className="px-4 py-6 text-[var(--st-muted)]" colSpan={6}>
+              <TableRow>
+                <TableCell colSpan={5} className="py-6 text-muted">
                   No sessions yet.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

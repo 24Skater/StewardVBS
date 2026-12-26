@@ -31,7 +31,7 @@ vi.mock('@/lib/prisma', () => {
   const none = { findMany: async () => [], count: async () => 0 }
   return {
     prisma: {
-      student: { findMany: students },
+      student: { findMany: students, count: async () => 0 },
       studentCategory: none,
       teacher: none,
       payment: none,

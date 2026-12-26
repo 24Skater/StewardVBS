@@ -2,75 +2,54 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getActiveEvent } from "@/lib/event";
 import { requireRole } from "@/lib/auth";
-import { AppError } from "@/lib/errors";
-
-function rangeForDate(iso?: string) {
-  const base = iso ? new Date(iso) : new Date();
-  const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  const end = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1);
-  return { start, end };
-}
+import { toCsv } from "@/lib/csv";
+import { dayKey, getDayRange, isValidDate } from "@/lib/date-utils";
+import { errorResponse } from "@/lib/error-response";
+import { ValidationError } from "@/lib/errors";
 
 export async function GET(req: Request) {
   try {
     await requireRole("STAFF");
 
     const { searchParams } = new URL(req.url);
-    const date = searchParams.get("date") ?? undefined;
-    const q = searchParams.get("q") ?? undefined;
-    const category = searchParams.get("category") ?? undefined;
+    const q = searchParams.get("q");
+    const category = searchParams.get("category");
+    const { start, end } = getDayRange(searchParams.get("date") ?? undefined);
+    if (!isValidDate(start)) throw new ValidationError("Date is not a real day");
 
     const event = await getActiveEvent();
-
-  const { start, end } = rangeForDate(date ?? undefined);
-
-  const records = await prisma.attendance.findMany({
-    where: {
-      eventId: event.id,
-      date: { gte: start, lt: end },
-      student: {
-        ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
-        ...(category ? { category } : {}),
+    const records = await prisma.attendance.findMany({
+      where: {
+        eventId: event.id,
+        date: { gte: start, lt: end },
+        student: {
+          ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
+          ...(category ? { category } : {}),
+        },
       },
-    },
-    include: { student: true },
-    orderBy: { date: "asc" },
-  });
+      include: { student: true },
+      orderBy: { date: "asc" },
+    });
 
-  const rows = [
-    ["Name", "Category", "Size", "Checked In At", "Student ID", "Attendance ID"],
-    ...records.map((r) => [
-      r.student.name,
-      r.student.category,
-      r.student.size,
-      new Date(r.date).toISOString(),
-      String(r.studentId),
-      String(r.id),
-    ]),
-  ];
-
-    const csv = rows.map((r) => r.map(escape).join(",")).join("\n");
+    const csv = toCsv([
+      ["Name", "Category", "Size", "Checked In At", "Student ID", "Attendance ID"],
+      ...records.map(({ id, date, studentId, student }) => [
+        student.name,
+        student.category,
+        student.size,
+        date.toISOString(),
+        studentId,
+        id,
+      ]),
+    ]);
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="attendance_${date ?? "today"}.csv"`,
+        "Content-Disposition": `attachment; filename="attendance_${dayKey(start)}.csv"`,
       },
     });
   } catch (error) {
-    const statusCode = error instanceof AppError ? error.statusCode : 500;
-    const message = error instanceof Error ? error.message : "Failed to export attendance";
-    
-    return NextResponse.json(
-      { error: message },
-      { status: statusCode }
-    );
+    console.error("Attendance export error:", error);
+    return errorResponse(error, "Failed to export attendance");
   }
-}
-
-function escape(s: string) {
-  if (s == null) return "";
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }

@@ -1,195 +1,94 @@
 import Link from "next/link";
-import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
-import { requireRole } from "@/lib/auth";
-import { auditLog } from "@/lib/audit-log";
+import { Badge, Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
 import ConfirmButton from "@/components/ConfirmButton";
-import { validateId } from "@/lib/resource-access";
-
-async function toggleTeacherStatus(teacherId: number) {
-  "use server";
-  const session = await requireRole("ADMIN");
-  teacherId = validateId(teacherId, "Teacher");
-
-  const teacher = await prisma.teacher.findUnique({
-    where: { id: teacherId },
-  });
-
-  if (!teacher) return;
-
-  await prisma.teacher.update({
-    where: { id: teacherId },
-    data: { isActive: !teacher.isActive },
-  });
-
-  await auditLog({
-    userId: session.user.id,
-    action: "SETTINGS_UPDATED",
-    resourceType: "Teacher",
-    resourceId: String(teacherId),
-    details: { isActive: !teacher.isActive },
-  });
-
-  revalidatePath("/admin/teachers");
-}
-
-async function deleteTeacher(teacherId: number) {
-  "use server";
-  const session = await requireRole("ADMIN");
-  teacherId = validateId(teacherId, "Teacher");
-
-  const teacher = await prisma.teacher.findUnique({
-    where: { id: teacherId },
-    select: { id: true, name: true },
-  });
-
-  if (!teacher) return;
-
-  await prisma.teacher.delete({
-    where: { id: teacherId },
-  });
-
-  await auditLog({
-    userId: session.user.id,
-    action: "SETTINGS_UPDATED",
-    resourceType: "Teacher",
-    resourceId: String(teacherId),
-    details: { deleted: teacher.name },
-  });
-
-  revalidatePath("/admin/teachers");
-}
+import PageHeader from "@/components/PageHeader";
+import { EmailLink, PersonAvatar, PhoneLink } from "@/components/person";
+import { requireRole } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { deleteTeacher, toggleTeacherStatus } from "./actions";
 
 export default async function TeachersPage() {
   await requireRole("ADMIN");
-
   const teachers = await prisma.teacher.findMany({
     orderBy: [{ isActive: "desc" }, { name: "asc" }],
-    include: {
-      _count: {
-        select: { students: true },
-      },
-    },
+    include: { _count: { select: { students: true } } },
   });
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-[var(--st-fg)]">Teachers & Volunteers</h2>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Manage teachers and volunteers who can be assigned to students.
-          </p>
-        </div>
-        <Link
-          href="/admin/teachers/new"
-          className="rounded-md bg-[var(--st-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--st-primary)]/90"
-        >
-          Add Teacher
-        </Link>
-      </div>
+      <PageHeader level="h2" title="Teachers & Volunteers" description="People who can be assigned to students.">
+        <Button asChild className="min-h-11">
+          <Link href="/admin/teachers/new">Add Teacher</Link>
+        </Button>
+      </PageHeader>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
-        <table className="min-w-full divide-y divide-[var(--st-border)]">
-          <thead className="bg-[var(--st-bg)]">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Teacher
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Contact
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Students
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Status
-              </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--st-border)] bg-[var(--st-surface)]">
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Teacher</TableHead>
+              <TableHead className="hidden lg:table-cell">Contact</TableHead>
+              <TableHead className="hidden sm:table-cell">Students</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {teachers.map((teacher) => (
-              <tr key={teacher.id} className={!teacher.isActive ? "bg-[var(--st-bg)]" : ""}>
-                <td className="whitespace-nowrap px-6 py-4">
+              <TableRow key={teacher.id}>
+                <TableCell>
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center overflow-hidden">
-                      {(teacher.profileImage || teacher.profileImageUrl) ? (
-                        <img
-                          src={teacher.profileImage || teacher.profileImageUrl || ""}
-                          alt={teacher.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-[var(--st-primary)] font-medium">
-                          {teacher.name.charAt(0)}
-                        </span>
+                    <PersonAvatar person={teacher} className="max-sm:hidden" />
+                    <div className="min-w-0 wrap-anywhere">
+                      <span className="font-medium text-foreground">{teacher.name}</span>
+                      {!teacher.isActive && (
+                        <Badge variant="secondary" className="ml-2">
+                          Inactive
+                        </Badge>
                       )}
-                    </div>
-                    <div>
-                      <div className="font-medium text-[var(--st-fg)]">{teacher.name}</div>
-                      {teacher.bio && (
-                        <div className="text-sm text-[var(--st-muted)] truncate max-w-xs">
-                          {teacher.bio}
-                        </div>
-                      )}
+                      {teacher.bio && <span className="line-clamp-2 text-muted">{teacher.bio}</span>}
                     </div>
                   </div>
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm text-[var(--st-muted)]">
-                  {teacher.email && <div>{teacher.email}</div>}
-                  {teacher.phone && <div>{teacher.phone}</div>}
-                  {!teacher.email && !teacher.phone && "—"}
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm text-[var(--st-muted)]">
-                  {teacher._count.students} assigned
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm">
-                  <form action={toggleTeacherStatus.bind(null, teacher.id)}>
-                    <button
-                      type="submit"
-                      className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
-                        teacher.isActive
-                          ? "bg-green-100 text-green-800 hover:bg-green-200"
-                          : "bg-[var(--st-bg)] text-gray-800 hover:bg-gray-200"
-                      }`}
-                    >
-                      {teacher.isActive ? "Active" : "Inactive"}
-                    </button>
-                  </form>
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
-                  <div className="flex items-center justify-end gap-2">
-                    <Link
-                      href={`/admin/teachers/${teacher.id}`}
-                      className="text-[var(--st-primary)] hover:text-blue-900"
-                    >
-                      Edit
-                    </Link>
+                </TableCell>
+                <TableCell className="hidden lg:table-cell">
+                  {teacher.email && <EmailLink address={teacher.email} />}
+                  {teacher.phone && <PhoneLink number={teacher.phone} />}
+                </TableCell>
+                <TableCell className="hidden sm:table-cell">{teacher._count.students}</TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <form action={toggleTeacherStatus.bind(null, teacher.id)}>
+                      <Button type="submit" variant="outline" className="min-h-11">
+                        {teacher.isActive ? "Deactivate" : "Activate"}
+                        <span className="sr-only"> {teacher.name}</span>
+                      </Button>
+                    </form>
+                    <Button asChild variant="outline" className="min-h-11">
+                      <Link href={`/admin/teachers/${teacher.id}`}>
+                        Edit<span className="sr-only"> {teacher.name}</span>
+                      </Link>
+                    </Button>
                     {teacher._count.students === 0 && (
                       <ConfirmButton
                         action={deleteTeacher.bind(null, teacher.id)}
                         confirmMessage={`Delete ${teacher.name}? This cannot be undone.`}
                       >
-                        Delete
+                        Delete<span className="sr-only"> {teacher.name}</span>
                       </ConfirmButton>
                     )}
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
             {teachers.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-sm text-[var(--st-muted)]">
+              <TableRow>
+                <TableCell colSpan={4} className="py-6 text-muted">
                   No teachers yet. Add your first teacher to get started.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

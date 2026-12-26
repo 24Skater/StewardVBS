@@ -6,6 +6,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(params.current),
 }))
 
+import ActionForm from '@/components/ActionForm'
+import Bars from '@/components/Bars'
+import ColorPicker from '@/components/ColorPicker'
 import ConfirmButton from '@/components/ConfirmButton'
 import DeleteButton from '@/components/DeleteButton'
 import ImageUpload from '@/components/ImageUpload'
@@ -14,6 +17,7 @@ import NoActiveEvent from '@/components/NoActiveEvent'
 import PageHeader from '@/components/PageHeader'
 import RosterFilters from '@/components/RosterFilters'
 import Section from '@/components/Section'
+import Stat from '@/components/Stat'
 import { EmailLink, PersonAvatar, PhoneLink } from '@/components/person'
 import { fieldNames, html, text } from '@/test/pages'
 
@@ -212,5 +216,69 @@ describe('RosterFilters', () => {
 
   it('has Reset as a plain button', () => {
     expect(at('', <RosterFilters path="/checkin" categories={categories} />)).toMatch(/<button[^>]*>Reset</)
+  })
+})
+
+describe('PageHeader inside the admin panel', () => {
+  it('is a second-level heading, because the panel has the first', () => {
+    const page = html(<PageHeader level="h2" title="Events" />)
+    expect(page).toContain('<h2')
+    expect(page).not.toContain('<h1')
+  })
+})
+
+describe('Stat', () => {
+  it('names the number, and links only when there is somewhere to go', () => {
+    expect(text(<Stat label="Paid" value={0} hint="0% of students" />)).toBe(' Paid 0 0% of students ')
+    expect(html(<Stat label="Paid" value={0} />)).not.toContain('<a')
+    expect(html(<Stat label="Users" value={3} href="/admin/users" />)).toMatch(/<dt[^>]*><a[^>]*href="\/admin\/users"[^>]*>Users</)
+  })
+})
+
+describe('Bars', () => {
+  it('writes every number, and hides the drawing from a screen reader', () => {
+    const page = html(<Bars bars={[{ name: 'Youth', count: 4 }, { name: 'Kids', count: 2 }]} empty="None" />)
+    expect(page).toMatch(/Youth<\/dt><dd[^>]*>4<\/dd><dd aria-hidden="true"/)
+    expect(page).toContain('width:100%')
+    expect(page).toContain('width:50%')
+  })
+
+  it('draws nothing for zero, even when everything is zero', () => {
+    const page = html(<Bars bars={[{ name: 'Youth', count: 0 }]} empty="None" />)
+    expect(page).toContain('width:0%')
+    expect(page).not.toContain('NaN')
+  })
+
+  it('says so when there is nothing to count', () => {
+    expect(text(<Bars bars={[]} empty="No categories yet" />)).toContain('No categories yet')
+  })
+})
+
+describe('ActionForm', () => {
+  const save = async () => undefined
+
+  it('offers a way out when it has somewhere to go back to', () => {
+    const page = html(<ActionForm action={save} submitLabel="Save" doneHref="/admin/events">x</ActionForm>)
+    expect(page).toMatch(/<a[^>]*href="\/admin\/events"[^>]*>Cancel/)
+    expect(page).not.toContain('role="status"')
+  })
+
+  it('has a place to say it saved when it stays', () => {
+    const page = html(<ActionForm action={save} submitLabel="Add">x</ActionForm>)
+    expect(page).toContain('role="status"')
+    expect(page).not.toContain('Cancel')
+  })
+})
+
+describe('ColorPicker', () => {
+  it('may be left empty, and submits one value', () => {
+    const page = html(<ColorPicker name="color" label="Color" />)
+    expect(fieldNames(page)).toEqual(['color'])
+    expect(page).toMatch(/name="color"[^>]*value=""/)
+    expect(page).toContain('aria-label="Pick the color"')
+  })
+
+  it('gives the browser a colour it can show, whatever is stored', () => {
+    expect(html(<ColorPicker name="color" label="Color" defaultValue="nonsense" />)).toMatch(/type="color"[^>]*value="#[0-9a-f]{6}"/)
   })
 })

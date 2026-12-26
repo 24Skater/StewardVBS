@@ -7,6 +7,7 @@ import NameLink from "@/components/NameLink";
 import NoActiveEvent from "@/components/NoActiveEvent";
 import PageHeader from "@/components/PageHeader";
 import RosterFilters from "@/components/RosterFilters";
+import Stat from "@/components/Stat";
 import { undoAttendance } from "./actions";
 import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
 
@@ -82,9 +83,9 @@ export default async function AttendancePage({ searchParams }: PageProps) {
       <RosterFilters path="/attendance" categories={categories} withDate />
 
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Count label="Present" value={total} />
+        <Stat label="Present" value={total} />
         {categories.map((cat) => (
-          <Count key={cat.name} label={cat.name} value={byCat[cat.name] ?? 0} />
+          <Stat key={cat.name} label={cat.name} value={byCat[cat.name] ?? 0} />
         ))}
       </dl>
 
@@ -136,14 +137,5 @@ export default async function AttendancePage({ searchParams }: PageProps) {
         </Table>
       </Card>
     </div>
-  );
-}
-
-function Count({ label, value }: { label: string; value: number }) {
-  return (
-    <Card className="p-4">
-      <dt className="text-sm text-muted wrap-anywhere">{label}</dt>
-      <dd className="text-2xl font-semibold text-foreground">{value}</dd>
-    </Card>
   );
 }

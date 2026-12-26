@@ -1,283 +1,133 @@
 import Link from "next/link";
+import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
+import NoActiveEvent from "@/components/NoActiveEvent";
+import PageHeader from "@/components/PageHeader";
+import ReportActions from "@/components/ReportActions";
+import Stat from "@/components/Stat";
 import { requireRole } from "@/lib/auth";
 import { getActiveEvent } from "@/lib/event";
 import { prisma } from "@/lib/prisma";
-import PrintButton from "@/components/PrintButton";
-import { Download, ArrowLeft, Check, X, AlertTriangle } from "lucide-react";
+
+const BACK = { href: "/reports", label: "Reports" };
+const yesNo = (value: boolean) => (value ? "Yes" : "No");
+
+async function readStudents(eventId: number) {
+  const students = await prisma.student.findMany({
+    where: { events: { some: { eventId } } },
+    select: {
+      id: true,
+      name: true,
+      category: true,
+      createdAt: true,
+      parentName: true,
+      emergencyContact: true,
+      _count: { select: { payments: { where: { eventId } }, parents: true, emergencyContacts: true } },
+    },
+    orderBy: [{ category: "asc" }, { name: "asc" }],
+  });
+
+  return students.map(({ id, name, category, createdAt, parentName, emergencyContact, _count }) => {
+    const hasPaid = _count.payments > 0;
+    const hasParent = _count.parents > 0 || Boolean(parentName);
+    const hasEmergency = _count.emergencyContacts > 0 || Boolean(emergencyContact);
+    const missing = [
+      ...(hasPaid ? [] : ["Payment"]),
+      ...(hasParent ? [] : ["Parent"]),
+      ...(hasEmergency ? [] : ["Emergency contact"]),
+    ];
+    return { id, name, category, createdAt, hasPaid, hasParent, hasEmergency, missing };
+  });
+}
 
 export default async function EnrollmentReportPage() {
   await requireRole("STAFF");
 
   let event;
-  let students: {
-    id: number;
-    name: string;
-    category: string;
-    hasPaid: boolean;
-    hasParent: boolean;
-    hasEmergency: boolean;
-    isComplete: boolean;
-    createdAt: Date;
-  }[] = [];
-  let categories: { name: string; count: number }[] = [];
-
   try {
     event = await getActiveEvent();
-    
-    const rawStudents = await prisma.student.findMany({
-      where: { events: { some: { eventId: event.id } } },
-      include: {
-        payments: { where: { eventId: event.id }, take: 1 },
-        parents: { take: 1 },
-        emergencyContacts: { take: 1 },
-      },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
-    });
-
-    students = rawStudents.map((s) => {
-      const hasPaid = s.payments.length > 0;
-      const hasParent = s.parents.length > 0 || Boolean(s.parentName);
-      const hasEmergency = s.emergencyContacts.length > 0 || Boolean(s.emergencyContact);
-      const isComplete = hasPaid && hasParent && hasEmergency;
-
-      return {
-        id: s.id,
-        name: s.name,
-        category: s.category,
-        hasPaid,
-        hasParent,
-        hasEmergency,
-        isComplete,
-        createdAt: s.createdAt,
-      };
-    });
-
-    // Count by category
-    const categoryCounts = students.reduce((acc, s) => {
-      acc[s.category] = (acc[s.category] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
-
-    categories = Object.entries(categoryCounts)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } catch {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-[var(--st-fg)]">Enrollment Report</h1>
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">
-            No active event found. Please activate an event first.
-          </p>
-        </div>
-      </div>
-    );
+  } catch (error) {
+    return <NoActiveEvent title="Enrollment Report" error={error} />;
   }
 
-  // Summary stats
-  const totalStudents = students.length;
-  const paidCount = students.filter((s) => s.hasPaid).length;
-  const completeCount = students.filter((s) => s.isComplete).length;
-  const incompleteCount = totalStudents - completeCount;
-  const missingParent = students.filter((s) => !s.hasParent).length;
-  const missingEmergency = students.filter((s) => !s.hasEmergency).length;
-
-  // Generate CSV
-  const csvHeaders = ["Name", "Category", "Paid", "Parent Info", "Emergency Contact", "Status", "Registered"];
-  const csvRows = students.map((s) => [
-    s.name,
-    s.category,
-    s.hasPaid ? "Yes" : "No",
-    s.hasParent ? "Yes" : "No",
-    s.hasEmergency ? "Yes" : "No",
-    s.isComplete ? "Complete" : "Incomplete",
-    s.createdAt.toLocaleDateString(),
-  ]);
-  const csvContent = [csvHeaders.join(","), ...csvRows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n");
-  const csvDataUri = `data:text/csv;charset=utf-8,${encodeURIComponent(csvContent)}`;
+  const students = await readStudents(event.id);
+  const count = (matches: (student: (typeof students)[number]) => boolean) => students.filter(matches).length;
+  const rows = [
+    ["Name", "Category", "Paid", "Parent Info", "Emergency Contact", "Status", "Registered"],
+    ...students.map((student) => [
+      student.name,
+      student.category,
+      yesNo(student.hasPaid),
+      yesNo(student.hasParent),
+      yesNo(student.hasEmergency),
+      student.missing.length ? "Incomplete" : "Complete",
+      student.createdAt.toLocaleDateString(),
+    ]),
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--st-fg)]">Enrollment Report</h1>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Registration status for {event.year} {event.theme && `- ${event.theme}`}
-          </p>
-        </div>
-        <div className="flex gap-2 print:hidden">
-          <a
-            href={csvDataUri}
-            download={`enrollment_${event.year}.csv`}
-            className="inline-flex items-center gap-2 rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
-          >
-            <Download className="h-4 w-4" /> Export CSV
-          </a>
-          <PrintButton />
-          <Link
-            href="/reports"
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--st-border)] bg-[var(--st-surface)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] hover:bg-[var(--st-bg)]"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Enrollment Report"
+        description={[event.year, event.theme].filter(Boolean).join(" • ")}
+        back={BACK}
+      >
+        <ReportActions fileName={`enrollment_${event.year}.csv`} rows={rows} />
+      </PageHeader>
 
-      {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4">
-        <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-4 text-center">
-          <div className="text-3xl font-bold text-[var(--st-fg)]">{totalStudents}</div>
-          <div className="text-sm text-[var(--st-muted)]">Total Enrolled</div>
-        </div>
-        <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-center">
-          <div className="text-3xl font-bold text-green-600">{completeCount}</div>
-          <div className="text-sm text-green-700">Complete Registrations</div>
-        </div>
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-center">
-          <div className="text-3xl font-bold text-amber-600">{incompleteCount}</div>
-          <div className="text-sm text-amber-700">Incomplete</div>
-        </div>
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-center">
-          <div className="text-3xl font-bold text-[var(--st-primary)]">{paidCount}</div>
-          <div className="text-sm text-[var(--st-primary)]">Paid</div>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4">
+        <Stat label="Enrolled" value={students.length} />
+        <Stat label="Not Paid" value={count(({ hasPaid }) => !hasPaid)} />
+        <Stat label="No Parent Listed" value={count(({ hasParent }) => !hasParent)} />
+        <Stat label="No Emergency Contact" value={count(({ hasEmergency }) => !hasEmergency)} />
+      </dl>
 
-      {/* Missing Info Alert */}
-      {(missingParent > 0 || missingEmergency > 0) && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 print:hidden">
-          <h3 className="text-sm font-semibold text-red-900 mb-2 flex items-center gap-1"><AlertTriangle className="h-4 w-4" /> Missing Information</h3>
-          <div className="text-sm text-red-800 space-y-1">
-            {missingParent > 0 && (
-              <p>{missingParent} student{missingParent > 1 ? "s" : ""} missing parent/guardian info</p>
-            )}
-            {missingEmergency > 0 && (
-              <p>{missingEmergency} student{missingEmergency > 1 ? "s" : ""} missing emergency contact</p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* By Category */}
-      <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6 print:hidden">
-        <h2 className="text-lg font-semibold text-[var(--st-fg)] mb-4">Enrollment by Category</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {categories.map((cat) => (
-            <div key={cat.name} className="flex items-center justify-between p-3 bg-[var(--st-bg)] rounded-lg">
-              <span className="font-medium text-[var(--st-fg)]">{cat.name}</span>
-              <span className="text-lg font-bold text-[var(--st-primary)]">{cat.count}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Print Header */}
-      <div className="hidden print:block text-center mb-4">
-        <div className="text-xl font-bold">
-          Enrollment Report - {event.year} {event.theme && `- ${event.theme}`}
-        </div>
-        <p className="text-sm text-[var(--st-muted)]">
-          Total: {totalStudents} | Complete: {completeCount} | Paid: {paidCount} |
-          Generated: {new Date().toLocaleDateString()}
-        </p>
-      </div>
-
-      {/* Student List */}
-      <div className="overflow-x-auto rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)]">
-        <table className="min-w-full divide-y divide-[var(--st-border)]">
-          <thead className="bg-[var(--st-bg)]">
-            <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                #
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Name
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Category
-              </th>
-              <th className="px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Paid
-              </th>
-              <th className="px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Parent
-              </th>
-              <th className="px-4 py-3 text-center text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Emergency
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Status
-              </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Registered
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--st-border)] bg-[var(--st-surface)]">
-            {students.map((student, index) => (
-              <tr
-                key={student.id}
-                className={student.isComplete ? "" : "bg-amber-50"}
-              >
-                <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--st-muted)]">
-                  {index + 1}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-sm font-medium text-[var(--st-fg)]">
-                  <Link href={`/students/${student.id}`} className="hover:text-[var(--st-primary)]">
-                    {student.name}
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead className="hidden sm:table-cell print:table-cell">Category</TableHead>
+              <TableHead>Missing</TableHead>
+              <TableHead className="hidden sm:table-cell print:table-cell">Registered</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {students.map(({ id, name, category, createdAt, missing }) => (
+              <TableRow key={id}>
+                <TableCell className="py-1">
+                  <Link
+                    href={`/students/${id}`}
+                    className="flex min-h-11 items-center font-medium text-link wrap-anywhere hover:underline print:min-h-0"
+                  >
+                    {name}
                   </Link>
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--st-muted)]">
-                  {student.category}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-sm">
-                  {student.hasPaid ? (
-                    <span className="inline-flex justify-center text-green-600"><Check className="h-4 w-4" /></span>
-                  ) : (
-                    <span className="inline-flex justify-center text-red-600"><X className="h-4 w-4" /></span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-sm">
-                  {student.hasParent ? (
-                    <span className="inline-flex justify-center text-green-600"><Check className="h-4 w-4" /></span>
-                  ) : (
-                    <span className="inline-flex justify-center text-red-600"><X className="h-4 w-4" /></span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-center text-sm">
-                  {student.hasEmergency ? (
-                    <span className="inline-flex justify-center text-green-600"><Check className="h-4 w-4" /></span>
-                  ) : (
-                    <span className="inline-flex justify-center text-red-600"><X className="h-4 w-4" /></span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-sm">
-                  {student.isComplete ? (
-                    <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">
-                      Complete
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                      Incomplete
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-4 py-3 text-sm text-[var(--st-muted)]">
-                  {student.createdAt.toLocaleDateString()}
-                </td>
-              </tr>
+                </TableCell>
+                <TableCell className="hidden sm:table-cell print:table-cell">{category}</TableCell>
+                <TableCell>
+                  <span className="flex flex-wrap gap-1">
+                    {missing.map((item) => (
+                      <Badge key={item} variant="warning">
+                        {item}
+                      </Badge>
+                    ))}
+                    {missing.length === 0 && <Badge variant="success">Complete</Badge>}
+                  </span>
+                </TableCell>
+                <TableCell className="hidden whitespace-nowrap sm:table-cell print:table-cell">
+                  {createdAt.toLocaleDateString()}
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
-
-      {students.length === 0 && (
-        <div className="text-center py-8 text-[var(--st-muted)]">
-          No students enrolled yet.
-        </div>
-      )}
-
+            {students.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={4} className="py-6 text-muted">
+                  No students enrolled yet.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }
-
