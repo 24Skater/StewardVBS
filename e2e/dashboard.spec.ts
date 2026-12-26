@@ -18,7 +18,7 @@ test.describe("Dashboard", () => {
 
   test("navigation links are present", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.locator("nav, [role='navigation']")).toBeVisible({
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({
       timeout: 10_000,
     });
   });
