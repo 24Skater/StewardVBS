@@ -19,7 +19,8 @@ export async function fakeSmtp(mode: 'accept' | 'reject' | 'silent' = 'accept') 
     const say = (line: string) => socket.write(`${line}\r\n`)
     const handle = (line: string) => {
       if (data) {
-        if (line !== '.') return void data.push(line)
+        // A leading dot is doubled on the wire.
+        if (line !== '.') return void data.push(line.replace(/^\./, ''))
         messages.push(data.join('\n'))
         data = null
         return void say('250 ok')

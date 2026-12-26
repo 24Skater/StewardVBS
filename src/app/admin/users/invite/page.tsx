@@ -8,6 +8,7 @@ export default async function InviteUserPage() {
   await requireRole("ADMIN");
 
   const pendingInvitations = await getPendingInvitations();
+  const someNeverExpire = pendingInvitations.some((i) => i.expiresAt.getUTCFullYear() >= 9999);
 
   return (
     <div className="space-y-8">
@@ -44,7 +45,11 @@ export default async function InviteUserPage() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
         <p className="text-sm text-blue-800">
-          <strong>Note:</strong> Invitations expire after 7 days. The invited user
+          <strong>Note:</strong>{" "}
+          {someNeverExpire
+            ? 'Invitations expire after 7 days unless marked "Does not expire".'
+            : "Invitations expire after 7 days."}{" "}
+          The invited user
           will receive the assigned role when they sign up using the invitation link.
         </p>
       </div>

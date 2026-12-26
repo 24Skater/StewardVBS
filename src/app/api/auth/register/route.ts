@@ -9,6 +9,8 @@ import { checkRateLimit, getClientIdentifier } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { currentOrgId } from "@/lib/org-resolve";
 import { isLocalPasswordLoginAllowed } from "@/lib/sso";
+import { dropOwnerInvitations, isReserved } from "@/lib/platform/invite-owner";
+import { lockTeam } from "@/lib/team";
 
 const REGISTER_WINDOW_MS = 15 * 60 * 1000;
 const REGISTER_MAX_REQUESTS = 10;
@@ -79,7 +81,7 @@ export async function POST(req: Request) {
     // Before anything that looks the address up: without an invitation the
     // answer must be the same whether or not it has an account.
     const invitation = inviteToken ? await validateInvitation(inviteToken) : null;
-    if (!invitation) {
+    if (!invitation || isReserved(normalizedEmail)) {
       return NextResponse.json(
         { error: NEED_INVITATION },
         { status: 403 }
@@ -113,6 +115,8 @@ export async function POST(req: Request) {
     // in one transaction, because a login with no membership can sign in
     // nowhere and would be a dead account.
     const user = await prisma.$transaction(async (tx) => {
+      if (assignedRole === "ADMIN") await lockTeam(tx, orgId);
+
       // Claimed before anything is made: it may have been cancelled, or have
       // run out, since it was read.
       const claimed = await tx.invitation.updateMany({
@@ -133,6 +137,7 @@ export async function POST(req: Request) {
       await tx.membership.create({
         data: { userId: created.id, orgId, role: assignedRole },
       });
+      if (assignedRole === "ADMIN") await dropOwnerInvitations(tx, orgId);
 
       return created;
     });

@@ -5,8 +5,9 @@ const { db, lock, limit, church } = vi.hoisted(() => ({
   church: { orgId: 'org-b' as string | null },
   db: {
     user: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
-    membership: { upsert: vi.fn(), findUnique: vi.fn() },
-    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
+    membership: { upsert: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
+    invitation: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
+    $executeRaw: vi.fn(), // the team's lock
     account: { deleteMany: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -48,6 +49,7 @@ beforeEach(() => {
   db.user.findUnique.mockResolvedValue(USER)
   db.invitation.updateMany.mockResolvedValue({ count: 1 })
   db.account.deleteMany.mockResolvedValue({ count: 0 })
+  db.membership.count.mockResolvedValue(1)
 })
 
 /** A membership is only ever added: one that exists keeps the role it has. */

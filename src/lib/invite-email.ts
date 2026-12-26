@@ -5,6 +5,7 @@ import { logger } from './logger'
 import { isEmailSetUp, mailErrorFields, sendMail } from './mail'
 import { checkRateLimit } from './rate-limit'
 import { linkBase } from './platform-domain'
+import { NO_EXPIRY } from './platform/invite-owner'
 import { escapeHtml } from './xss-protection'
 
 export type Delivery = 'sent' | 'not-set-up' | 'failed' | 'limited' | 'no-address'
@@ -70,7 +71,8 @@ function compose(invite: Invite, inviter: string, church: string | null | undefi
   })
   const team = church ? `${church} on Steward VBS` : 'Steward VBS'
   const opening = `${inviter} invited you to join ${team} as ${ROLES[invite.role]}.`
-  const closing = `This link works until ${until} UTC, and only for this email address. If you did not expect this, you can ignore it.`
+  const lasts = invite.expiresAt.getTime() === NO_EXPIRY.getTime() ? '' : ` until ${until} UTC, and`
+  const closing = `This link works${lasts} only for this email address. If you did not expect this, you can ignore it.`
   return {
     to: invite.email,
     subject: `You are invited to join ${team}`,

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { needsSetup } from "@/lib/setup";
 import { getSettings } from "@/lib/settings";
+import { hostedBy } from "@/lib/platform-domain";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,11 @@ export default async function InvitationNeededPage() {
           Accounts here are by invitation. Ask an administrator to invite you, then open the link in
           the invitation. If your link has stopped working, ask for a new one.
         </p>
+        {hostedBy() && (
+          <p className="text-sm text-[var(--st-fg)]">
+            If you just signed up, open the invitation we emailed you.
+          </p>
+        )}
         <p className="text-sm text-[var(--st-muted)]">
           Already have an account here? Sign in the way you did before.
         </p>
