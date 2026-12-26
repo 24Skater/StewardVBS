@@ -163,6 +163,7 @@ async function byStewardId(c: Church, email: string, verified = true) {
   const visitor = browser(c)
   const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
   const issuer = 'https://id.example.test'
+  let nonce: string | null = null
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.endsWith('/.well-known/openid-configuration')) {
@@ -178,12 +179,14 @@ async function byStewardId(c: Church, email: string, verified = true) {
     if (url !== `${issuer}/token`) throw new Error(`Unexpected request to ${url}`)
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
     const now = Math.floor(Date.now() / 1000)
-    const claims = { iss: issuer, aud: 'vbs', iat: now, exp: now + 300, sub: email, email, email_verified: verified }
+    const claims = { iss: issuer, aud: 'vbs', iat: now, exp: now + 300, sub: email, email, email_verified: verified, nonce }
     return json({ access_token: 'a', token_type: 'bearer', id_token: `${part({ alg: 'RS256' })}.${part(claims)}.sig` })
   })
   try {
     const start = await visitor.send('/api/auth/signin/auth0', { csrfToken: await visitor.csrf() })
-    const state = new URL(start.headers.get('location')!).searchParams.get('state')
+    const asked = new URL(start.headers.get('location')!).searchParams
+    nonce = asked.get('nonce')
+    const state = asked.get('state')
     await visitor.send(`/api/auth/callback/auth0?code=c${state ? `&state=${state}` : ''}`)
   } finally {
     vi.unstubAllGlobals()

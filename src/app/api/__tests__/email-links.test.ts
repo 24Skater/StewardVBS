@@ -250,18 +250,27 @@ describe('a hosted church', () => {
   it.each([
     [`${HOSTED}/dashboard`, `${HOSTED}/dashboard`],
     ['https://app.example.test/x', 'https://app.example.test/x'],
-    ['/dashboard', 'https://app.example.test/dashboard'],
-    ['//evil.test/x', 'https://app.example.test//evil.test/x'],
-    ['https://evil.test/x', 'https://app.example.test'],
-    ['https:\\\\evil.test', 'https://app.example.test'],
-    ['https://grace-stewardvbs.app.example.test.evil.test/', 'https://app.example.test'],
-    ['https://other-stewardvbs.app.example.test/', 'https://app.example.test'],
-    ['http://grace-stewardvbs.app.example.test/', 'https://app.example.test'],
-    ['javascript:alert(1)', 'https://app.example.test'],
-    ['not a url', 'https://app.example.test'],
+    ['https://app.example.test', HOSTED],
+    ['/dashboard', `${HOSTED}/dashboard`],
+    ['//evil.test/x', `${HOSTED}//evil.test/x`],
+    ['https://evil.test/x', HOSTED],
+    ['https:\\\\evil.test', HOSTED],
+    ['https://grace-stewardvbs.app.example.test.evil.test/', HOSTED],
+    ['https://other-stewardvbs.app.example.test/', HOSTED],
+    ['http://grace-stewardvbs.app.example.test/', HOSTED],
+    ['javascript:alert(1)', HOSTED],
+    ['not a url', HOSTED],
   ])('is sent from %s to %s', async (url, target) => {
     hosted()
     await expect(redirectTarget({ url, baseUrl: 'https://app.example.test' })).resolves.toBe(target)
+  })
+})
+
+describe('a hosted church tried out over plain http', () => {
+  it('may be returned to, as the main address is http too', async () => {
+    hosted()
+    const url = 'http://grace-stewardvbs.app.example.test/dashboard'
+    await expect(redirectTarget({ url, baseUrl: 'http://app.example.test' })).resolves.toBe(url)
   })
 })
 

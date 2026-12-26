@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 const { session, students, redirect, invited } = vi.hoisted(() => ({
@@ -147,3 +147,51 @@ describe('registering with passwords turned off', () => {
   })
 })
 
+
+// Read when the page is asked for, so one built image serves any install.
+describe('the provider buttons this install has', () => {
+  const NAMES = [
+    'AUTH0_ISSUER', 'AUTH0_CLIENT_ID', 'AUTH0_CLIENT_SECRET', 'AUTH0_BUTTON_LABEL',
+    'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'AZURE_AD_CLIENT_ID', 'AZURE_AD_CLIENT_SECRET',
+    'ALLOW_LOCAL_PASSWORD_LOGIN',
+  ]
+  beforeEach(() => {
+    for (const name of NAMES) vi.stubEnv(name, '')
+    session.mockResolvedValue(null)
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  const page = async () =>
+    renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve({}) }))
+  const BUTTONS = ['Continue with Steward ID', 'Sign in with Google', 'Sign in with Microsoft']
+
+  it('offers none when none is set up, and the password form', async () => {
+    const html = await page()
+    for (const button of BUTTONS) expect(html).not.toContain(button)
+    expect(html).toContain('type="password"')
+  })
+
+  it('offers each one that is set up', async () => {
+    for (const name of NAMES.slice(0, -1)) vi.stubEnv(name, name === 'AUTH0_BUTTON_LABEL' ? '' : 'x')
+    const html = await page()
+    for (const button of BUTTONS) expect(html).toContain(button)
+  })
+
+  it('takes the button label set for this install', async () => {
+    for (const name of NAMES.slice(0, 3)) vi.stubEnv(name, 'x')
+    vi.stubEnv('AUTH0_BUTTON_LABEL', 'Use our church login')
+    expect(await page()).toContain('Use our church login')
+  })
+
+  it('offers no provider that has an id and no secret', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'x')
+    vi.stubEnv('AZURE_AD_CLIENT_ID', 'x')
+    const html = await page()
+    for (const button of BUTTONS) expect(html).not.toContain(button)
+  })
+
+  it('has no password form when passwords are off', async () => {
+    vi.stubEnv('ALLOW_LOCAL_PASSWORD_LOGIN', 'false')
+    expect(await page()).not.toContain('type="password"')
+  })
+})

@@ -68,6 +68,15 @@ export function tenantUrl(slug: string): string | null {
   return host ? `https://${host}` : null
 }
 
+/**
+ * A church's origin in the scheme the main address uses, so a hosted install run
+ * over plain http on one machine still works. Null when self-hosted.
+ */
+export function siteOrigin(slug: string | null | undefined, main: string): string | null {
+  const host = slug ? tenantHost(slug) : null
+  return host ? new URL(`${new URL(main).protocol}//${host}`).origin : null
+}
+
 /** Where to send people of a church: its own address when hosted, this install's otherwise. */
 export function churchUrl(slug: string | null | undefined): string | null {
   const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL
@@ -83,6 +92,15 @@ export function linkBase(slug: string | null | undefined): string | null {
   return churchUrl(slug) ?? (process.env.NODE_ENV === 'production' ? null : 'http://localhost:3000')
 }
 
+/** The hostname people and providers are sent to, which is no church's even when shaped like one. */
+function mainHostname(): string | null {
+  try {
+    return new URL(process.env.AUTH_URL || process.env.NEXTAUTH_URL || '').hostname
+  } catch {
+    return null
+  }
+}
+
 /**
  * The church slug in a Host header, or null.
  *
@@ -95,6 +113,7 @@ export function extractTenantSlug(host: string | undefined | null): string | nul
   if (!host || !root) return null
 
   const hostname = host.split(':')[0].trim().toLowerCase()
+  if (hostname === mainHostname()) return null
   const suffix = `.app.${root}`
   if (!hostname.endsWith(suffix)) return null
 

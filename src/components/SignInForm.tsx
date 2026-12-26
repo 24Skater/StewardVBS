@@ -8,22 +8,20 @@ import OAuthButtons from "./OAuthButtons";
 
 type AuthMode = "magic-link" | "password";
 
-/**
- * Whether email and password is still offered.
- *
- * Derived in next.config.mjs from ALLOW_LOCAL_PASSWORD_LOGIN, which defaults
- * to on. Turning it off is a deliberate act taken once single sign-on is
- * proven for everybody who needs to get in.
- */
-const PASSWORDS_ALLOWED = process.env.NEXT_PUBLIC_ALLOW_PASSWORD_LOGIN !== "false";
+interface SignInFormProps {
+  google: boolean;
+  microsoft: boolean;
+  /** Email and password, unless this install has turned it off. */
+  passwords: boolean;
+}
 
-export default function SignInForm() {
+export default function SignInForm({ google, microsoft, passwords }: SignInFormProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authMode, setAuthMode] = useState<AuthMode>(
-    PASSWORDS_ALLOWED ? "password" : "magic-link"
+    passwords ? "password" : "magic-link"
   );
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +160,7 @@ export default function SignInForm() {
       {/* Auth Mode Toggle. Only a toggle when there are two modes to pick. */}
       <div
         className="flex rounded-md border border-[var(--st-border)] p-1"
-        hidden={!PASSWORDS_ALLOWED}
+        hidden={!passwords}
       >
         <button
           type="button"
@@ -257,7 +255,7 @@ export default function SignInForm() {
         </div>
       )}
 
-      <OAuthButtons />
+      <OAuthButtons google={google} microsoft={microsoft} />
     </form>
   );
 }

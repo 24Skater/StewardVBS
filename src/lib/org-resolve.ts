@@ -78,7 +78,7 @@ async function soleOrg(): Promise<OrgContext | null> {
   return value
 }
 
-async function orgForSlug(slug: string): Promise<OrgContext | null> {
+export async function orgForSlug(slug: string): Promise<OrgContext | null> {
   const hit = cache.get(slug)
   if (hit && hit.expiresAt > Date.now()) return hit.value
 

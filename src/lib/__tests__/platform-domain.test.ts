@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { extractTenantSlug, rootDomain, tenantHost, tenantUrl, APP_LABEL } from '../platform-domain'
 
 const ORIGINAL = process.env.PLATFORM_ROOT_DOMAIN
@@ -113,5 +113,39 @@ describe('hosts that must not resolve', () => {
     expect(extractTenantSlug(undefined)).toBeNull()
     expect(extractTenantSlug(null)).toBeNull()
     expect(extractTenantSlug('')).toBeNull()
+  })
+})
+
+describe('the main address of a hosted install', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  const MAIN = 'www-stewardvbs.app.example.org'
+  const main = () => {
+    withRoot('example.org')
+    vi.stubEnv('AUTH_URL', undefined)
+    vi.stubEnv('NEXTAUTH_URL', `https://${MAIN}`)
+  }
+
+  it.each([MAIN, `${MAIN}:443`, MAIN.toUpperCase()])('names no church (%s)', (host) => {
+    main()
+    expect(extractTenantSlug(host)).toBeNull()
+  })
+
+  it('leaves every other host its church', () => {
+    main()
+    expect(extractTenantSlug('grace-stewardvbs.app.example.org')).toBe('grace')
+    expect(extractTenantSlug('wwwx-stewardvbs.app.example.org')).toBe('wwwx')
+  })
+
+  it('is the one AUTH_URL names, as Auth.js takes it first', () => {
+    main()
+    vi.stubEnv('AUTH_URL', 'https://hub-stewardvbs.app.example.org')
+    expect(extractTenantSlug('hub-stewardvbs.app.example.org')).toBeNull()
+    expect(extractTenantSlug(MAIN)).toBe('www')
+  })
+
+  it('is nothing when the address set is not one', () => {
+    main()
+    vi.stubEnv('NEXTAUTH_URL', 'not an address')
+    expect(extractTenantSlug(MAIN)).toBe('www')
   })
 })

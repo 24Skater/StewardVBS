@@ -3,13 +3,16 @@
 import { signIn } from "next-auth/react";
 
 interface OAuthButtonsProps {
+  google: boolean;
+  microsoft: boolean;
   callbackUrl?: string;
 }
 
-export default function OAuthButtons({ callbackUrl = "/dashboard" }: OAuthButtonsProps) {
-  const hasGoogle = process.env.NEXT_PUBLIC_HAS_GOOGLE_OAUTH === "true";
-  const hasMicrosoft = process.env.NEXT_PUBLIC_HAS_MICROSOFT_OAUTH === "true";
-
+export default function OAuthButtons({
+  google: hasGoogle,
+  microsoft: hasMicrosoft,
+  callbackUrl = "/dashboard",
+}: OAuthButtonsProps) {
   if (!hasGoogle && !hasMicrosoft) return null;
 
   return (
