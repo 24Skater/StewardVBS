@@ -78,7 +78,7 @@ export default function Navigation() {
   const { data: session, status } = useSession();
   const pathname = usePathname();
 
-  if (pathname?.startsWith("/auth")) {
+  if (pathname?.startsWith("/auth") || pathname === "/setup") {
     return null;
   }
 

@@ -14,8 +14,9 @@ const { state, limit, requireRole, log, account } = vi.hoisted(() => ({
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
+const BRAND = { siteName: 'Grace VBS', primaryColor: '#1D4ED8', logoUrl: null }
 const ORGS: Record<string, any> = {
-  'org-a': { slug: 'a', name: 'Our Church', settings: { churchName: 'Grace <b>Church</b>' } },
+  'org-a': { slug: 'a', name: 'Our Church', settings: { churchName: 'Grace <b>Church</b>', ...BRAND } },
   'org-b': { slug: 'b', name: 'Our Church', settings: null },
 }
 const USERS: Record<string, any> = {
@@ -156,6 +157,29 @@ describe('inviting', () => {
     expect(html).toContain('Pat &lt;Lee&gt;')
     expect(html).toContain('Grace &lt;b&gt;Church')
     expect(html).not.toContain('<b>')
+  })
+
+  it('carries the name and colour the church chose, not the product name', async () => {
+    await useServer('accept')
+    await invite()
+    const mail = decodeMail(server!.messages[0])
+    expect(mail).toContain('Grace <b>Church</b> on Grace VBS as a staff member')
+    expect(mail).toContain('background:#1D4ED8')
+    expect(mail).not.toContain('Steward VBS')
+  })
+
+  it('says the name once when the site is named after the church', async () => {
+    await useServer('accept')
+    const { settings } = ORGS['org-a']
+    ORGS['org-a'].settings = { ...settings, churchName: BRAND.siteName }
+    try {
+      await invite()
+    } finally {
+      ORGS['org-a'].settings = settings
+    }
+    const mail = decodeMail(server!.messages[0])
+    expect(mail).toContain('Subject: You are invited to join Grace VBS\n')
+    expect(mail).not.toContain('Grace VBS on Grace VBS')
   })
 
   it('names no church when the app knows none', async () => {

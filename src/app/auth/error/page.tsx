@@ -1,47 +1,33 @@
 import Link from "next/link";
+import { Button } from "@steward-apps/ui";
+import AuthCard from "@/components/AuthCard";
 
 type Props = {
-  searchParams: Promise<{
-    error?: string;
-  }>;
+  searchParams: Promise<{ error?: string }>;
 };
 
-const errorMessages: Record<string, string> = {
-  Configuration: "There is a problem with the server configuration.",
-  AccessDenied: "You do not have permission to sign in.",
-  Verification: "The verification token has expired or has already been used.",
-  Default: "An error occurred during authentication.",
-};
+const MESSAGES = new Map([
+  ["Configuration", "There is a problem with the server configuration."],
+  ["AccessDenied", "You do not have permission to sign in."],
+  ["Verification", "That sign-in link has expired or has already been used. Ask for a new one."],
+]);
 
 export default async function AuthErrorPage({ searchParams }: Props) {
-  const resolvedSearchParams = await searchParams;
-  const error = resolvedSearchParams.error || "Default";
-  const message = errorMessages[error] || errorMessages.Default;
+  const { error = "" } = await searchParams;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--st-bg)]">
-      <div className="w-full max-w-md space-y-8 rounded-lg bg-[var(--st-surface)] p-8 shadow-md">
-        <div>
-          <h1 className="text-center text-3xl font-bold text-red-600">
-            Authentication Error
-          </h1>
-          <p className="mt-2 text-center text-sm text-[var(--st-muted)]">{message}</p>
-        </div>
-        <div className="space-y-4">
-          <Link
-            href="/auth/signin"
-            className="block w-full rounded-md bg-[var(--st-primary)] px-4 py-2 text-center text-white hover:bg-[var(--st-primary)]/90"
-          >
-            Try again
-          </Link>
-          <Link
-            href="/"
-            className="block w-full rounded-md bg-[var(--st-bg)] px-4 py-2 text-center text-[var(--st-fg)] hover:bg-gray-200"
-          >
-            Go home
-          </Link>
-        </div>
+    <AuthCard
+      title="We could not sign you in"
+      description={MESSAGES.get(error) ?? "Something went wrong while signing you in."}
+    >
+      <div className="flex flex-col gap-3">
+        <Button asChild className="min-h-11">
+          <Link href="/auth/signin">Try again</Link>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/">Go home</Link>
+        </Button>
       </div>
-    </div>
+    </AuthCard>
   );
 }

@@ -26,7 +26,7 @@ export default defineConfig({
     // specs need the fixtures too, just not the session.
     {
       name: "public",
-      testMatch: /\/(auth-flow|auth|admin-protection|register)\.spec\.ts/,
+      testMatch: /\/(auth-flow|auth|admin-protection|register|signin)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },

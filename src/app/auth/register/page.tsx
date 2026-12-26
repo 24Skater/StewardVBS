@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { getSettings } from "@/lib/settings";
 import { needsSetup } from "@/lib/setup";
 import { validateInvitation } from "@/lib/invitations";
+import AuthCard from "@/components/AuthCard";
 import RegisterForm from "./RegisterForm";
 import AcceptForm from "./AcceptForm";
 import { isLocalPasswordLoginAllowed } from "@/lib/sso";
@@ -15,6 +15,14 @@ import Link from "next/link";
 // here once an admin is created, and nobody can ever sign in.
 // /setup and / already do this; these two were missed.
 export const dynamic = "force-dynamic";
+
+const LINK = "font-medium text-link underline";
+
+const SignInLink = ({ children }: { children: string }) => (
+  <Link href="/auth/signin" className={LINK}>
+    {children}
+  </Link>
+);
 
 interface RegisterPageProps {
   searchParams: Promise<{ token?: string }>;
@@ -35,98 +43,61 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
     redirect("/dashboard");
   }
 
-  const settings = await getSettings();
-
   const invitation = params.token ? await validateInvitation(params.token) : null;
   if (!invitation) {
     redirect("/auth/invitation-needed");
   }
 
+  const allowsPasswords = isLocalPasswordLoginAllowed();
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--st-bg)]">
-      <div className="w-full max-w-md space-y-6 rounded-xl bg-[var(--st-surface)] p-8 shadow-lg border border-[var(--st-border)]">
-        {/* Logo and Branding */}
-        <div className="text-center">
-          {settings.logoUrl && (
-            <div className="flex justify-center mb-4">
-              <img
-                src={settings.logoUrl}
-                alt={settings.siteName}
-                className="h-12 w-auto"
-              />
-            </div>
+    <AuthCard
+      title="Join the team"
+      description={
+        <>
+          You&apos;ve been invited by <strong>{invitation.inviter.name || invitation.inviter.email}</strong> to
+          join as <strong>{invitation.role}</strong>.
+        </>
+      }
+      footer={
+        <>
+          Already have an account? <SignInLink>Sign in</SignInLink>
+        </>
+      }
+    >
+      {/* Offered to every invitee: showing it only to people with an account would say who has one. */}
+      <details className="rounded-md border border-border px-4">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-foreground">
+          I already have an account
+        </summary>
+        <div className="space-y-4 pb-4 text-sm text-muted">
+          {allowsPasswords && (
+            <>
+              <p>
+                If your account has a password, enter it to join. If you do not know it, or you did
+                not set it,{" "}
+                <Link href="/auth/forgot-password" className={LINK}>
+                  reset it
+                </Link>{" "}
+                first.
+              </p>
+              <AcceptForm token={invitation.token} />
+            </>
           )}
-          <h1 className="text-3xl font-bold text-[var(--st-primary)]">
-            {settings.siteName}
-          </h1>
-          <p className="mt-2 text-sm text-[var(--st-muted)]">
-            You&apos;ve been invited to join
+          <p>
+            No password on your account? <SignInLink>Sign in</SignInLink> with this email address to join.
           </p>
         </div>
+      </details>
 
-        <div className="rounded-md bg-[var(--st-surface)] border border-[var(--st-border)] p-4">
-          <p className="text-sm text-[var(--st-fg)]">
-            You&apos;ve been invited by{" "}
-            <strong>{invitation.inviter.name || invitation.inviter.email}</strong>{" "}
-            to join as <strong>{invitation.role}</strong>.
-          </p>
-        </div>
-
-        {/* Offered to every invitee: showing it only to people with an account would say who has one. */}
-        <details className="rounded-md border border-[var(--st-border)] p-4">
-          <summary className="cursor-pointer text-sm font-medium text-[var(--st-fg)]">
-            I already have an account
-          </summary>
-          <div className="mt-3 space-y-3">
-            {isLocalPasswordLoginAllowed() ? (
-              <>
-                <p className="text-sm text-[var(--st-muted)]">
-                  If your account has a password, enter it to join. If you do not know it, or
-                  you did not set it,{" "}
-                  <Link href="/auth/forgot-password" className="font-medium text-[var(--st-link)]">
-                    reset it
-                  </Link>{" "}
-                  first.
-                </p>
-                <AcceptForm token={invitation.token} />
-              </>
-            ) : null}
-            <p className="text-sm text-[var(--st-muted)]">
-              No password on your account?{" "}
-              <Link href="/auth/signin" className="font-medium text-[var(--st-link)]">
-                Sign in
-              </Link>{" "}
-              with this email address to join.
-            </p>
-          </div>
-        </details>
-
-        {isLocalPasswordLoginAllowed() ? (
-          <RegisterForm
-            inviteToken={invitation.token}
-            invitedEmail={invitation.email}
-            invitedRole={invitation.role}
-          />
-        ) : (
-          <p className="text-center text-sm text-[var(--st-fg)]">
-            Password accounts are turned off here.{" "}
-            <Link href="/auth/signin" className="font-medium text-[var(--st-link)] underline">
-              Sign in with your email address
-            </Link>{" "}
-            instead.
-          </p>
-        )}
-
-        <p className="text-center text-sm text-[var(--st-muted)]">
-          Already have an account?{" "}
-          <Link
-            href="/auth/signin"
-            className="font-medium text-[var(--st-link)] hover:opacity-80"
-          >
-            Sign in
-          </Link>
+      {allowsPasswords ? (
+        <RegisterForm inviteToken={invitation.token} invitedEmail={invitation.email} />
+      ) : (
+        <p className="text-sm text-foreground">
+          Password accounts are turned off here.{" "}
+          <SignInLink>Sign in with your email address</SignInLink> instead.
         </p>
-      </div>
-    </div>
+      )}
+    </AuthCard>
   );
 }

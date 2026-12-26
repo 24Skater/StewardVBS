@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fakeSmtp, decodeMail } from '@/lib/__tests__/helpers/fake-smtp'
 
-const { log, later, church, limit } = vi.hoisted(() => ({
+const { log, later, church, limit, orgRow } = vi.hoisted(() => ({
+  orgRow: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   later: [] as (() => Promise<unknown>)[],
   church: { slug: 'grace' },
@@ -17,6 +18,7 @@ vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: limit, getClientIdentifier:
 vi.mock('@/lib/logger', () => ({ logger: log }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    org: { findUnique: orgRow },
     user: { findUnique: vi.fn().mockResolvedValue({ id: 'u1' }) },
     passwordResetToken: { updateMany: vi.fn(), create: vi.fn() },
   },
@@ -65,6 +67,38 @@ afterEach(async () => {
   vi.unstubAllEnvs()
   await server?.close()
   server = undefined
+})
+
+describe('the church in both emails', () => {
+  const settings = { siteName: 'Grace VBS', primaryColor: '#1D4ED8', logoUrl: null }
+  beforeEach(() => useServer('accept'))
+  const mailFor = async (send: () => Promise<unknown>) => {
+    await send()
+    return decodeMail(server!.messages[0])
+  }
+
+  it.each([
+    ['a sign-in link', () => sendMagicLink(EMAIL, LINK), 'Sign in to Grace VBS'],
+    ['a password reset', () => askForReset(), 'Reset your Grace VBS password'],
+  ])('%s carries its name and colour', async (_name, send, subject) => {
+    orgRow.mockResolvedValue({ settings })
+    const mail = await mailFor(send)
+    expect(orgRow).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'o1' } }))
+    expect(mail).toContain(`Subject: ${subject}`)
+    expect(mail).toContain('background:#1D4ED8')
+    expect(mail).not.toContain('Steward VBS')
+  })
+
+  it('a sign-in link still says which address it opens', async () => {
+    orgRow.mockResolvedValue({ settings })
+    expect(await mailFor(() => sendMagicLink(EMAIL, LINK))).toContain('sign in to localhost:3000')
+  })
+
+  it('both still go out when the branding cannot be read', async () => {
+    orgRow.mockRejectedValue(new Error('database away'))
+    expect(await mailFor(() => sendMagicLink(EMAIL, LINK))).toContain('Subject: Sign in to Steward VBS')
+    expect(log.warn).toHaveBeenCalled()
+  })
 })
 
 describe('password reset', () => {

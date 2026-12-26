@@ -13,13 +13,15 @@ type Props = {
   doneHref?: string;
   /** Empties the form after saving, ready for the next one. */
   clears?: boolean;
+  /** Only the button, across the form: for a page where this form is the one thing to do. */
+  wide?: boolean;
   children: React.ReactNode;
 };
 
 const FAILED = "Nothing was saved. Check your connection and try again.";
 
 /** A form that says why a save was refused, and keeps what was typed. */
-export default function ActionForm({ action, submitLabel, doneHref, clears, children }: Props) {
+export default function ActionForm({ action, submitLabel, doneHref, clears, wide, children }: Props) {
   const router = useRouter();
   const [refusal, setRefusal] = useState("");
   const [saved, setSaved] = useState(false);
@@ -28,10 +30,11 @@ export default function ActionForm({ action, submitLabel, doneHref, clears, chil
   async function save(values: FormData, form?: HTMLFormElement) {
     setSaving(true);
     setSaved(false);
+    // The same refusal twice is only read out again if it went away in between.
+    setRefusal("");
     try {
       const reason = await action(values);
-      setRefusal(reason ?? "");
-      if (reason) return;
+      if (reason) return setRefusal(reason);
       if (clears) form?.reset();
       if (doneHref) router.push(doneHref);
       else setSaved(true);
@@ -57,10 +60,10 @@ export default function ActionForm({ action, submitLabel, doneHref, clears, chil
         </Alert>
       )}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" loading={saving} className="min-h-11">
+        <Button type="submit" loading={saving} className={wide ? "min-h-11 w-full" : "min-h-11"}>
           {submitLabel}
         </Button>
-        {doneHref ? (
+        {wide ? null : doneHref ? (
           <Button asChild variant="outline" className="min-h-11">
             <Link href={doneHref}>Cancel</Link>
           </Button>

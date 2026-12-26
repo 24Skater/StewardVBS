@@ -5,18 +5,6 @@
 @config "../../tailwind.config.mjs";
 @source "../../node_modules/@steward-apps/ui/dist";
 
-/*
- * Screens not rebuilt yet put white words on the main colour, and use it for
- * words. A church can pick a colour where neither can be read. Remove this once
- * the brand-colours test lists every screen.
- */
-.bg-\[var\(--st-primary\)\].text-white {
-  color: var(--st-primaryFg);
-}
-.text-\[var\(--st-primary\)\] {
-  color: var(--st-link);
-}
-
 /* The phone bar is fixed, so leave room for it below the page. */
 @media (width < 48rem) {
   body:has([data-phone-bar]) {

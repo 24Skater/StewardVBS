@@ -290,13 +290,13 @@ Also set `TZ` to your church's time zone, such as `America/Chicago`. Without it 
 
 ### Email — sign-in links, password resets and invitations
 
-VBS emails three things: magic sign-in links, password reset links and invitations to new users. Without a mail server everything else works:
+VBS emails three things: magic sign-in links, password reset links and invitations to new users. Each carries the church's name, colour and logo from Admin → Settings; the sender stays what `EMAIL_FROM` says. Without a mail server everything else works:
 
 | Without email | What happens |
 |---------------|--------------|
 | Invitations | Created as usual. The page says nothing was emailed and gives you the link to send yourself. |
 | Password reset | Nothing is sent, and the log records the failure. |
-| Magic link | In development the link is written to the log. In production nothing is sent and the sign-in page says so, unless email and password sign-in is off and no other provider is set, in which case the link is logged so you are not locked out. |
+| Magic link | In development the link is written to the log. In production nothing is sent: the sign-in page leaves the choice out, or says so when it is the only form there is. The exception is when email and password sign-in is off and no other provider is set, in which case the link is logged so you are not locked out. |
 
 `smtp.example.com`, the host in `.env.example`, counts as no mail server.
 
