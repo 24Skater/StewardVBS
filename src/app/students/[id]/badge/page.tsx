@@ -1,12 +1,25 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
-import PrintBadge from "./PrintBadge";
-import { ArrowLeft } from "lucide-react";
+import { ageOn } from "@/lib/date-utils";
+import { emergencyContactsOf } from "@/lib/student-contacts";
+import PageHeader from "@/components/PageHeader";
+import PrintButton from "@/components/PrintButton";
+import BadgeCard from "./BadgeCard";
 
 type Props = { params: Promise<{ id: string }> };
+
+/** More would push the badge past its 6 inches. */
+const CONTACTS_ON_BADGE = 2;
+
+const digits = (phone: string | null) => phone?.replace(/\D/g, "");
+
+/** The page's own spacing would push a full badge on to a second sheet. */
+const PRINT_STYLES = `
+  @page { size: 4in 6in; margin: 0; }
+  @media print { body { background: none !important; } main > div { padding: 0 !important; } }
+`;
 
 export default async function BadgePage({ params }: Props) {
   await requireRole("STAFF");
@@ -15,77 +28,44 @@ export default async function BadgePage({ params }: Props) {
   const id = Number(idParam);
   if (Number.isNaN(id)) return notFound();
 
-  const [student, settings] = await Promise.all([
+  const [student, church] = await Promise.all([
     prisma.student.findUnique({
       where: { id },
       include: {
         events: { include: { event: true }, orderBy: { enrolledAt: "desc" }, take: 1 },
-        emergencyContacts: { orderBy: { priority: "asc" }, take: 1 },
+        emergencyContacts: { orderBy: { priority: "asc" } },
         parents: { where: { isPrimary: true }, take: 1 },
       },
     }),
     getSettings(),
   ]);
-
   if (!student) return notFound();
 
-  const primaryParent = student.parents[0];
-  const primaryEmergency = student.emergencyContacts[0];
-
-  // Calculate age
-  const age = student.dateOfBirth
-    ? Math.floor((Date.now() - new Date(student.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
-    : null;
+  const contacts = emergencyContactsOf(student);
+  // A badge is read when somebody has to be called, so a number comes before anything else.
+  // Only the primary parent: another may not be allowed to be called.
+  const reachable = [...contacts, ...student.parents]
+    .filter((contact) => contact.phone)
+    .filter((contact, i, all) => all.findIndex((other) => digits(other.phone) === digits(contact.phone)) === i);
 
   return (
-    <div className="space-y-6 bg-[var(--st-surface)] rounded-lg p-6 -m-6">
-      <div className="flex items-center justify-between print:hidden">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Print Badge</h1>
-          <p className="mt-1 text-sm text-gray-600">
-            Preview and print badge for {student.name}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href={`/students/${id}`}
-            className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-3 py-1.5 text-sm hover:bg-gray-200"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to Profile
-          </Link>
-        </div>
+    <div className="space-y-6 print:space-y-0">
+      <style>{PRINT_STYLES}</style>
+      <div className="print:hidden">
+        <PageHeader
+          title="Print Badge"
+          description="4 by 6 inches. Use card stock, and print in colour."
+          back={{ href: `/students/${id}`, label: "Back to Profile" }}
+        >
+          <PrintButton label="Print Badge" className="min-h-11" />
+        </PageHeader>
       </div>
-
-      <PrintBadge
-        student={{
-          name: student.name,
-          category: student.category,
-          size: student.size,
-          grade: student.grade,
-          age: age,
-          profileImage: student.profileImage || student.profileImageUrl,
-          allergies: student.allergies,
-          medicalNotes: student.medicalNotes,
-        }}
-        event={student.events[0] ? {
-          year: student.events[0].event.year,
-          theme: student.events[0].event.theme,
-        } : null}
-        emergency={primaryEmergency ? {
-          name: primaryEmergency.name,
-          phone: primaryEmergency.phone,
-          relationship: primaryEmergency.relationship,
-        } : primaryParent ? {
-          name: primaryParent.name,
-          phone: primaryParent.phone || "",
-          relationship: primaryParent.relationship,
-        } : null}
-        settings={{
-          siteName: settings.siteName,
-          logoUrl: settings.logoUrl,
-          churchName: settings.churchName,
-          tagline: settings.tagline,
-        }}
+      <BadgeCard
+        student={student}
+        age={student.dateOfBirth && ageOn(new Date(), student.dateOfBirth)}
+        event={student.events[0]?.event ?? null}
+        contacts={(reachable.length > 0 ? reachable : contacts).slice(0, CONTACTS_ON_BADGE)}
+        church={church}
       />
     </div>
   );

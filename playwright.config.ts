@@ -33,7 +33,7 @@ export default defineConfig({
     // Authenticated tests — depend on setup
     {
       name: "authenticated",
-      testMatch: /\/(student-crud|checkin|dashboard|admin|invite|roster|shell)\.spec\.ts/,
+      testMatch: /\/(student-crud|checkin|dashboard|admin|invite|roster|shell|branding)\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         storageState: "playwright/.auth/admin.json",

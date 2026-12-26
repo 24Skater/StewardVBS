@@ -4,6 +4,7 @@ import {
   getTodayRange,
   toDateTimeLocal,
   isValidDate,
+  ageOn,
 } from "../date-utils";
 
 describe("getDayRange", () => {
@@ -99,5 +100,25 @@ describe("isValidDate", () => {
 
   it("returns false for a number", () => {
     expect(isValidDate(Date.now())).toBe(false);
+  });
+});
+
+describe("ageOn", () => {
+  const born = new Date("2020-06-22T00:00:00Z");
+
+  it.each([
+    ["the day before a birthday", new Date(2027, 5, 21), 6],
+    ["the birthday itself", new Date(2027, 5, 22), 7],
+    ["later that year", new Date(2027, 11, 1), 7],
+    ["earlier in the year", new Date(2027, 0, 30), 6],
+    ["the day of birth", new Date(2020, 5, 22), 0],
+  ])("on %s", (_name, day, age) => {
+    expect(ageOn(day, born)).toBe(age);
+  });
+
+  it("goes up on 1 March for a child born on 29 February", () => {
+    const leapDay = new Date("2020-02-29T00:00:00Z");
+    expect(ageOn(new Date(2027, 1, 28), leapDay)).toBe(6);
+    expect(ageOn(new Date(2027, 2, 1), leapDay)).toBe(7);
   });
 });

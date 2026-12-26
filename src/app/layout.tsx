@@ -1,10 +1,21 @@
 import "./globals.css";
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { SessionProvider } from "@/components/SessionProvider";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
 import { BrandingProvider } from "@/components/BrandingProvider";
-import { getSettings } from "@/lib/settings";
+import { churchTheme, type Theme } from "@/lib/brand-colour";
+import { pictureIn } from "@/lib/logo";
+import { getSettings, type AppSettings } from "@/lib/settings";
+
+const DEFAULT_ICON = "/favicon.svg";
+
+/** Every page wears the church's branding, so none can be made once, at build time, for all of them. */
+export const dynamic = "force-dynamic";
+
+const iconFor = ({ logoUrl, updatedAt }: AppSettings) =>
+  logoUrl && pictureIn(logoUrl) ? `/api/branding/icon?v=${updatedAt.getTime()}` : DEFAULT_ICON;
 
 export async function generateMetadata(): Promise<Metadata> {
   try {
@@ -12,13 +23,13 @@ export async function generateMetadata(): Promise<Metadata> {
     return {
       title: settings.siteName,
       description: settings.tagline || "Vacation Bible School Management",
-      icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
+      icons: { icon: iconFor(settings) },
     };
   } catch {
     return {
       title: "Steward VBS",
       description: "Vacation Bible School admin & check-in",
-      icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
+      icons: { icon: DEFAULT_ICON },
     };
   }
 }
@@ -29,8 +40,10 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   let branding;
+  let theme: Theme = {};
   try {
     const settings = await getSettings();
+    theme = churchTheme(settings.primaryColor);
     branding = {
       siteName: settings.siteName,
       logoUrl: settings.logoUrl,
@@ -75,7 +88,7 @@ export default async function RootLayout({
   }
 
   return (
-    <html lang="en" data-product="vbs" data-theme="light">
+    <html lang="en" data-product="vbs" data-theme="light" style={theme as CSSProperties}>
       <body className="flex min-h-screen flex-col">
         <SessionProvider>
           <BrandingProvider settings={branding}>
