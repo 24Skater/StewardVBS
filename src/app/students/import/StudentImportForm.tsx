@@ -2,7 +2,21 @@
 
 import { useState, useRef } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { CheckCircle, ChevronRight, Upload } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  cn,
+} from "@steward-apps/ui";
 
 interface RowResult {
   row: number;
@@ -71,23 +85,25 @@ export default function StudentImportForm() {
     }
   }
 
+  function clear() {
+    setFile(null);
+    setResult(null);
+    setError(null);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
   return (
     <div className="space-y-4">
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Drop zone */}
-        <div
-          className={`rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
-            dragging
-              ? "border-blue-400 bg-blue-50"
-              : file
-              ? "border-green-400 bg-green-50"
-              : "border-gray-300 hover:border-gray-400"
-          }`}
+        <label
+          className={cn(
+            "flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-border bg-surface p-8 text-center text-sm hover:border-primary focus-within:ring-2 focus-within:ring-ring",
+            dragging && "border-primary bg-primary/10",
+            file && "border-success bg-success/10"
+          )}
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
-          onClick={() => inputRef.current?.click()}
-          style={{ cursor: "pointer" }}
         >
           <input
             ref={inputRef}
@@ -96,116 +112,92 @@ export default function StudentImportForm() {
             className="sr-only"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
           />
-
           {file ? (
-            <div className="space-y-1">
-              <svg className="mx-auto h-8 w-8 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <p className="text-sm font-medium text-green-800">{file.name}</p>
-              <p className="text-xs text-green-600">{(file.size / 1024).toFixed(1)} KB — click to change</p>
-            </div>
+            <>
+              <CheckCircle className="size-8 text-success" aria-hidden />
+              <span className="break-all font-medium text-foreground">{file.name}</span>
+              <span className="text-muted">{(file.size / 1024).toFixed(1)} KB. Click to change</span>
+            </>
           ) : (
-            <div className="space-y-2">
-              <svg className="mx-auto h-10 w-10 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-              </svg>
-              <p className="text-sm font-medium text-gray-700">Drop your CSV file here or click to browse</p>
-              <p className="text-xs text-gray-500">.csv files only</p>
-            </div>
+            <>
+              <Upload className="size-8 text-muted" aria-hidden />
+              <span className="font-medium text-foreground">Drop your CSV file here or click to browse</span>
+              <span className="text-muted">.csv files only</span>
+            </>
           )}
-        </div>
+        </label>
 
         {error && (
-          <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">
-            {error}
-          </div>
+          <Alert variant="danger">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         <div className="flex gap-3">
-          <button
-            type="submit"
-            disabled={!file || loading}
-            className="rounded-md bg-blue-600 px-6 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
+          <Button type="submit" disabled={!file} loading={loading} className="min-h-11">
             {loading ? "Importing…" : "Import Students"}
-          </button>
+          </Button>
           {file && (
-            <button
-              type="button"
-              onClick={() => { setFile(null); setResult(null); setError(null); if (inputRef.current) inputRef.current.value = ""; }}
-              className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
+            <Button variant="outline" type="button" onClick={clear} className="min-h-11">
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </form>
 
-      {/* Results */}
-      {result && (
-        <div className="space-y-4">
-          {/* Summary */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-center">
-              <p className="text-2xl font-bold text-green-700">{result.created}</p>
-              <p className="text-sm text-green-600">Created</p>
-            </div>
-            <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 text-center">
-              <p className="text-2xl font-bold text-yellow-700">{result.skipped}</p>
-              <p className="text-sm text-yellow-600">Skipped (already exist)</p>
-            </div>
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-center">
-              <p className="text-2xl font-bold text-red-700">{result.errors}</p>
-              <p className="text-sm text-red-600">Errors</p>
-            </div>
-          </div>
+      {result && <ImportResults result={result} />}
+    </div>
+  );
+}
 
-          {result.created > 0 && (
-            <Link
-              href="/students"
-              className="inline-flex items-center gap-2 rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
-            >
-              View Students <ChevronRight className="h-4 w-4" />
-            </Link>
-          )}
+const STATUS = {
+  created: { label: "Created", variant: "success" },
+  skipped: { label: "Skipped", variant: "warning" },
+  error: { label: "Error", variant: "danger" },
+} as const;
 
-          {/* Row-level results */}
-          {result.results.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-              <table className="min-w-full text-sm">
-                <thead className="bg-gray-50">
-                  <tr className="text-left text-xs text-gray-500">
-                    <th className="px-4 py-2 font-medium">Row</th>
-                    <th className="px-4 py-2 font-medium">Name</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 font-medium">Note</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {result.results.map((r) => (
-                    <tr key={r.row}>
-                      <td className="px-4 py-2 text-gray-500">{r.row}</td>
-                      <td className="px-4 py-2 font-medium text-gray-900">{r.name}</td>
-                      <td className="px-4 py-2">
-                        {r.status === "created" && (
-                          <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">Created</span>
-                        )}
-                        {r.status === "skipped" && (
-                          <span className="inline-flex items-center rounded-full bg-yellow-100 px-2.5 py-0.5 text-xs font-medium text-yellow-800">Skipped</span>
-                        )}
-                        {r.status === "error" && (
-                          <span className="inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-800">Error</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2 text-gray-500">{r.reason ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+export function ImportResults({ result }: { result: ImportResult }) {
+  return (
+    <div className="space-y-4">
+      <Alert role="status" variant={result.errors > 0 ? "warning" : "success"}>
+        <AlertDescription>
+          {result.created} created, {result.skipped} skipped (already exist), {result.errors} with errors
+        </AlertDescription>
+      </Alert>
+
+      {result.created > 0 && (
+        <Button asChild className="min-h-11">
+          <Link href="/students">
+            View Students <ChevronRight aria-hidden />
+          </Link>
+        </Button>
+      )}
+
+      {result.results.length > 0 && (
+        <Card className="overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Row</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Note</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {result.results.map((r) => (
+                <TableRow key={r.row}>
+                  <TableCell className="text-muted">{r.row}</TableCell>
+                  <TableCell className="font-medium">{r.name}</TableCell>
+                  <TableCell>
+                    <Badge variant={STATUS[r.status].variant}>{STATUS[r.status].label}</Badge>
+                  </TableCell>
+                  <TableCell className="text-muted">{r.reason ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       )}
     </div>
   );

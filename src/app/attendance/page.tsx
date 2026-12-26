@@ -1,21 +1,17 @@
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getActiveEvent } from "@/lib/event";
 import { requireRole } from "@/lib/auth";
 import { getCategories } from "@/lib/categories";
 import { getDayRange } from "@/lib/date-utils";
-import AttendanceControls from "../../components/AttendanceControls";
+import NameLink from "@/components/NameLink";
+import NoActiveEvent from "@/components/NoActiveEvent";
+import PageHeader from "@/components/PageHeader";
+import RosterFilters from "@/components/RosterFilters";
 import { undoAttendance } from "./actions";
-import { Button } from "@steward-apps/ui";
+import { Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
 
-/* ------------------------------ Helpers ------------------------------ */
-function rangeForDate(iso?: string) {
-  // iso = "YYYY-MM-DD" (from <input type="date">)
-  const base = iso ? new Date(iso) : new Date();
-  const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  const end = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1);
-  return { start, end };
-}
+/** Less padding on phones, so Undo stays on the screen. */
+const CELL = "px-2 sm:px-4";
 
 type PageProps = {
   searchParams: Promise<{
@@ -36,18 +32,7 @@ export default async function AttendancePage({ searchParams }: PageProps) {
   try {
     event = await getActiveEvent();
   } catch (error) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-3xl font-bold text-[var(--st-fg)]">Attendance</h1>
-        <div className="rounded-md bg-red-50 p-4">
-          <p className="text-sm text-red-800">
-            {error instanceof Error
-              ? error.message
-              : "No active event found. Please activate an event in the admin panel."}
-          </p>
-        </div>
-      </div>
-    );
+    return <NoActiveEvent title="Attendance" error={error} />;
   }
 
   const { start, end } = getDayRange(date);
@@ -86,90 +71,79 @@ export default async function AttendancePage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-[var(--st-fg)]">Attendance</h1>
-        <Link
-          href={exportHref}
-          className="rounded-md bg-[var(--st-bg)] px-3 py-1.5 text-sm hover:opacity-80"
-        >
-          Export CSV
-        </Link>
-      </div>
+      <PageHeader title="Attendance">
+        <Button asChild variant="outline" className="min-h-11">
+          <a href={exportHref} download>
+            Export CSV
+          </a>
+        </Button>
+      </PageHeader>
 
-      <AttendanceControls categories={categories} />
+      <RosterFilters path="/attendance" categories={categories} withDate />
 
-      {/* Summary cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat title="Present" value={String(total)} />
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Count label="Present" value={total} />
         {categories.map((cat) => (
-          <Stat key={cat.name} title={cat.name} value={String(byCat[cat.name] ?? 0)} />
+          <Count key={cat.name} label={cat.name} value={byCat[cat.name] ?? 0} />
         ))}
-      </div>
+      </dl>
 
-      {/* Table */}
-      <div className="overflow-hidden rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
-        <table className="min-w-full">
-          <thead className="bg-[var(--st-bg)]">
-            <tr className="text-left text-sm text-[var(--st-muted)]">
-              <th className="px-4 py-2">Name</th>
-              <th className="px-4 py-2">Category</th>
-              <th className="px-4 py-2">Size</th>
-              <th className="px-4 py-2">Time</th>
-              <th className="px-4 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className={CELL}>Name</TableHead>
+              <TableHead className="hidden sm:table-cell">Category</TableHead>
+              <TableHead className="hidden sm:table-cell">Size</TableHead>
+              <TableHead className={CELL}>Time</TableHead>
+              <TableHead className={`${CELL} text-right`}>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {records.map((r) => (
-              <tr key={r.id} className="border-t text-sm">
-                <td className="px-4 py-2">
-                  <Link href={`/students/${r.student.id}`} className="hover:underline">
-                    {r.student.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-2">{r.student.category}</td>
-                <td className="px-4 py-2">{r.student.size}</td>
-                <td className="px-4 py-2">
+              <TableRow key={r.id}>
+                <TableCell className={`${CELL} py-1`}>
+                  <NameLink student={r.student} />
+                </TableCell>
+                <TableCell className="hidden sm:table-cell">{r.student.category}</TableCell>
+                <TableCell className="hidden sm:table-cell">{r.student.size}</TableCell>
+                <TableCell className={`${CELL} whitespace-nowrap`}>
                   {new Date(r.date).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
-                </td>
-                <td className="px-4 py-2 text-right">
+                </TableCell>
+                <TableCell className={`${CELL} py-1 text-right`}>
                   <form action={undoAttendance}>
                     <input type="hidden" name="id" value={r.id} />
-                    <input type="hidden" name="date" value={resolvedSearchParams.date ?? ""} />
-                    <Button
-                      type="submit"
-                      variant="destructive"
-                      size="sm"
-                      title="Remove this check-in"
-                    >
-                      Undo
+                    <input type="hidden" name="date" value={date ?? ""} />
+                    <Button type="submit" variant="outline" className="min-h-11 text-danger">
+                      Undo<span className="sr-only"> check-in for {r.student.name}</span>
                     </Button>
                   </form>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
 
             {records.length === 0 && (
-              <tr>
-                <td className="px-4 py-6 text-[var(--st-muted)]" colSpan={5}>
+              <TableRow>
+                <TableCell className="py-6 text-muted" colSpan={5}>
                   No attendance records with current filters.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
-          </tbody>
-        </table>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }
 
-function Stat({ title, value }: { title: string; value: string }) {
+function Count({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)] p-4">
-      <div className="text-sm text-[var(--st-muted)]">{title}</div>
-      <div className="text-2xl font-semibold">{value}</div>
-    </div>
+    <Card className="p-4">
+      <dt className="text-sm text-muted wrap-anywhere">{label}</dt>
+      <dd className="text-2xl font-semibold text-foreground">{value}</dd>
+    </Card>
   );
 }
