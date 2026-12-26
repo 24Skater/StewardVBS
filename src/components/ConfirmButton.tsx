@@ -14,7 +14,7 @@ export default function ConfirmButton({
   action,
   confirmMessage,
   children,
-  className = "text-red-600 hover:text-red-900",
+  className = "inline-flex min-h-11 items-center px-2 text-sm font-medium text-danger hover:underline",
 }: ConfirmButtonProps) {
   const [refusal, setRefusal] = useState("");
 
@@ -34,11 +34,10 @@ export default function ConfirmButton({
         {children}
       </button>
       {refusal && (
-        <span role="alert" className="block whitespace-normal text-red-700">
+        <span role="alert" className="block whitespace-normal text-danger">
           {refusal}
         </span>
       )}
     </form>
   );
 }
-

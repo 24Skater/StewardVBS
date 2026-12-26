@@ -5,7 +5,11 @@ import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import ConfirmButton from "@/components/ConfirmButton";
-import { GraduationCap, ArrowLeft } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import Section from "@/components/Section";
+import { PersonAvatar } from "@/components/person";
+import { SelectField } from "@/components/form-fields";
+import { Button } from "@steward-apps/ui";
 import { requireOrgId } from "@/lib/org-resolve";
 import { validateId } from "@/lib/resource-access";
 
@@ -60,6 +64,8 @@ async function unassignTeacher(assignmentId: number, studentId: number) {
   revalidatePath(`/students/${studentId}/teachers`);
 }
 
+const ROLES = ["Primary Teacher", "Assistant", "Small Group Leader", "Buddy", "Special Needs Support"];
+
 type Props = { params: Promise<{ id: string }> };
 
 export default async function TeachersPage({ params }: Props) {
@@ -95,137 +101,71 @@ export default async function TeachersPage({ params }: Props) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--st-fg)]"><GraduationCap className="h-4 w-4" /> Assigned Teachers</h1>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Manage teacher assignments for {student.name}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/admin/teachers"
-            className="rounded-md bg-[var(--st-bg)] px-3 py-1.5 text-sm hover:bg-gray-200"
-          >
-            Manage Teachers
-          </Link>
-          <Link
-            href={`/students/${id}`}
-            className="inline-flex items-center gap-1 rounded-md bg-[var(--st-bg)] px-3 py-1.5 text-sm hover:bg-gray-200"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to Profile
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Assigned Teachers"
+        description={`Manage teacher assignments for ${student.name}`}
+        back={{ href: `/students/${id}`, label: "Back to Profile" }}
+      >
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/admin/teachers">Manage Teachers</Link>
+        </Button>
+      </PageHeader>
 
-      {/* Current Assignments */}
       {student.teachers.length > 0 && (
-        <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-          <h2 className="text-lg font-semibold text-[var(--st-fg)] mb-4">Current Teachers</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {student.teachers.map((assignment) => (
-              <div key={assignment.id} className="flex items-center justify-between p-4 bg-[var(--st-bg)] rounded-lg">
-                <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center overflow-hidden">
-                    {(assignment.teacher.profileImage || assignment.teacher.profileImageUrl) ? (
-                      <img
-                        src={assignment.teacher.profileImage || assignment.teacher.profileImageUrl || ""}
-                        alt={assignment.teacher.name}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[var(--st-primary)] font-medium text-lg">
-                        {assignment.teacher.name.charAt(0)}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <div className="font-medium text-[var(--st-fg)]">{assignment.teacher.name}</div>
-                    {assignment.role && (
-                      <div className="text-sm text-[var(--st-primary)]">{assignment.role}</div>
-                    )}
-                    {assignment.teacher.email && (
-                      <div className="text-xs text-[var(--st-muted)]">{assignment.teacher.email}</div>
-                    )}
-                  </div>
+        <Section title="Current Teachers">
+          <ul className="divide-y divide-border">
+            {student.teachers.map(({ id: assignmentId, role, teacher }) => (
+              <li key={assignmentId} className="flex items-center gap-3 py-3">
+                <PersonAvatar person={teacher} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium text-foreground">{teacher.name}</p>
+                  {role && <p className="text-sm text-foreground">{role}</p>}
+                  {teacher.email && <p className="break-all text-sm text-muted">{teacher.email}</p>}
                 </div>
                 <ConfirmButton
-                  action={unassignTeacher.bind(null, assignment.id, id)}
-                  confirmMessage={`Remove ${assignment.teacher.name} from ${student.name}?`}
+                  action={unassignTeacher.bind(null, assignmentId, id)}
+                  confirmMessage={`Remove ${teacher.name} from ${student.name}?`}
                 >
-                  Remove
+                  Remove<span className="sr-only"> {teacher.name}</span>
                 </ConfirmButton>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Section>
       )}
 
-      {/* Assign Teacher Form */}
-      <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-        <h2 className="text-lg font-semibold text-[var(--st-fg)] mb-4">Assign Teacher</h2>
+      <Section title="Assign Teacher">
         {availableTeachers.length > 0 ? (
           <form action={assignAction} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="teacherId" className="block text-sm font-medium text-[var(--st-fg)]">
-                  Select Teacher <span className="text-red-500">*</span>
-                </label>
-                <select
-                  id="teacherId"
-                  name="teacherId"
-                  required
-                  className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-                >
-                  <option value="">Choose a teacher...</option>
-                  {availableTeachers.map((teacher) => (
-                    <option key={teacher.id} value={teacher.id}>
-                      {teacher.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="role" className="block text-sm font-medium text-[var(--st-fg)]">
-                  Role/Responsibility
-                </label>
-                <select
-                  id="role"
-                  name="role"
-                  className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-                >
-                  <option value="">Select...</option>
-                  <option value="Primary Teacher">Primary Teacher</option>
-                  <option value="Assistant">Assistant</option>
-                  <option value="Small Group Leader">Small Group Leader</option>
-                  <option value="Buddy">Buddy</option>
-                  <option value="Special Needs Support">Special Needs Support</option>
-                </select>
-              </div>
+              <SelectField name="teacherId" label="Select Teacher" required>
+                <option value="">Choose a teacher...</option>
+                {availableTeachers.map((teacher) => (
+                  <option key={teacher.id} value={teacher.id}>
+                    {teacher.name}
+                  </option>
+                ))}
+              </SelectField>
+              <SelectField name="role" label="Role/Responsibility">
+                <option value="">Select...</option>
+                {ROLES.map((role) => (
+                  <option key={role}>{role}</option>
+                ))}
+              </SelectField>
             </div>
-
-            <button
-              type="submit"
-              className="rounded-md bg-[var(--st-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--st-primary)]/90"
-            >
-              Assign Teacher
-            </button>
+            <Button type="submit" className="min-h-11">Assign Teacher</Button>
           </form>
         ) : allTeachers.length === 0 ? (
-          <div className="text-center py-6">
-            <p className="text-[var(--st-muted)] mb-4">No teachers available.</p>
-            <Link
-              href="/admin/teachers/new"
-              className="rounded-md bg-[var(--st-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--st-primary)]/90"
-            >
-              Add First Teacher
-            </Link>
+          <div className="space-y-4">
+            <p className="text-muted">No teachers available.</p>
+            <Button asChild className="min-h-11">
+              <Link href="/admin/teachers/new">Add First Teacher</Link>
+            </Button>
           </div>
         ) : (
-          <p className="text-[var(--st-muted)]">All available teachers are already assigned to this student.</p>
+          <p className="text-muted">All available teachers are already assigned to this student.</p>
         )}
-      </div>
+      </Section>
     </div>
   );
 }

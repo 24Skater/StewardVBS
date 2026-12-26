@@ -286,6 +286,8 @@ All configuration is via environment variables. Start from `.env.example`.
 | `NEXTAUTH_URL` | Full public URL of the app — `https://vbs.yourchurch.org`. Needed in production: without it no sign-in, password reset or invitation email is sent |
 | `NEXTAUTH_SECRET` | Randomly generated 32-byte base64 string |
 
+Also set `TZ` to your church's time zone, such as `America/Chicago`. Without it the server uses UTC, and an evening check-in in America counts as the next day. Set it before you type the schedule: changing it later moves the times of sessions already entered.
+
 ### Email — sign-in links, password resets and invitations
 
 VBS emails three things: magic sign-in links, password reset links and invitations to new users. Without a mail server everything else works:

@@ -3,6 +3,7 @@
  */
 import "server-only";
 import crypto from 'crypto'
+import { VBS_COLOUR } from "./brand-colour";
 import { prisma } from "./prisma";
 import { requireOrgId } from "@/lib/org-resolve";
 
@@ -93,7 +94,7 @@ export async function updateSettings(
     create: {
       orgId,
       siteName: data.siteName ?? "Steward VBS",
-      primaryColor: data.primaryColor ?? "#E8B847",
+      primaryColor: data.primaryColor ?? VBS_COLOUR,
       secondaryColor: data.secondaryColor ?? "#C49A2E",
       logoUrl: data.logoUrl ?? null,
       churchName: data.churchName ?? null,

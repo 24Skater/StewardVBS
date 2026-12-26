@@ -1,77 +1,52 @@
-import { prisma } from "@/lib/prisma";
-import { getActiveEvent } from "@/lib/event";
-import { getSettings } from "@/lib/settings";
-import Card from "@/components/card";
 import Link from "next/link";
+import { Button } from "@steward-apps/ui";
+import PageHeader from "@/components/PageHeader";
+import Stat from "@/components/Stat";
 import { requireRole } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 
 export default async function AdminDashboard() {
   await requireRole("ADMIN");
-  const [settings, eventCount, userCount, categoryCount] = await Promise.all([
-    getSettings(),
+  const [events, users, teachers, categories, activeEvent] = await Promise.all([
     prisma.event.count(),
-    prisma.user.count(),
+    // Memberships, not users: a login is global, so counting users counts every church's.
+    prisma.membership.count(),
+    prisma.teacher.count({ where: { isActive: true } }),
     prisma.studentCategory.count(),
+    prisma.event.findFirst({ where: { isActive: true }, orderBy: { year: "desc" } }),
   ]);
-
-  let activeEvent = null;
-  try {
-    activeEvent = await getActiveEvent();
-  } catch {
-    // No active event
-  }
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Link href="/admin/events">
-          <Card title="Events" value={eventCount} hint="Manage VBS events" />
-        </Link>
-        <Link href="/admin/users">
-          <Card title="Users" value={userCount} hint="Manage user accounts" />
-        </Link>
-        <Link href="/admin/categories">
-          <Card title="Categories" value={categoryCount} hint="Student categories" />
-        </Link>
-        <Card
-          title="Active Event"
-          value={activeEvent ? `${activeEvent.year}` : "None"}
-          hint={activeEvent?.theme || "Set an active event"}
-        />
-      </div>
+      <PageHeader
+        level="h2"
+        title={activeEvent ? `Active event: ${activeEvent.year}` : "No active event"}
+        description={activeEvent ? (activeEvent.theme ?? undefined) : "Check-in and reports need one. Set it under Events."}
+      >
+        <Button asChild className="min-h-11">
+          <Link href={activeEvent ? `/admin/events/${activeEvent.id}` : "/admin/events"}>
+            {activeEvent ? "Edit Event" : "Choose an Event"}
+          </Link>
+        </Button>
+      </PageHeader>
 
-      <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-        <h2 className="text-lg font-semibold text-[var(--st-fg)]">Quick Actions</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Link
-            href="/admin/events/new"
-            className="rounded-md border border-[var(--st-border)] bg-[var(--st-surface)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] hover:bg-[var(--st-bg)]"
-          >
-            Create New Event
-          </Link>
-          <Link
-            href="/admin/categories/new"
-            className="rounded-md border border-[var(--st-border)] bg-[var(--st-surface)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] hover:bg-[var(--st-bg)]"
-          >
-            Add Category
-          </Link>
-          <Link
-            href="/admin/settings"
-            className="rounded-md border border-[var(--st-border)] bg-[var(--st-surface)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] hover:bg-[var(--st-bg)]"
-          >
-            Update Settings
-          </Link>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Events" value={events} href="/admin/events" />
+        <Stat label="Users" value={users} href="/admin/users" />
+        <Stat label="Active Teachers" value={teachers} href="/admin/teachers" />
+        <Stat label="Categories" value={categories} href="/admin/categories" />
+      </dl>
 
-      <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-        <h2 className="text-lg font-semibold text-[var(--st-fg)]">Current Settings</h2>
-        <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <dt className="text-sm font-medium text-[var(--st-muted)]">Site Name</dt>
-            <dd className="mt-1 text-sm text-[var(--st-fg)]">{settings.siteName}</dd>
-          </div>
-        </dl>
+      <div className="flex flex-wrap gap-3">
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/admin/users/invite">Invite User</Link>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/admin/events/new">Create New Event</Link>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/admin/settings">Update Settings</Link>
+        </Button>
       </div>
     </div>
   );

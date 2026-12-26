@@ -1,64 +1,61 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { USER_ROLES } from "@/lib/constants";
+import { SELECT } from "./form-fields";
 
-interface RoleSelectProps {
+type Props = {
   userId: string;
   userEmail: string;
   currentRole: string;
-  roleColors: Record<string, string>;
   updateAction: (formData: FormData) => Promise<string | undefined>;
-}
+};
 
-export default function RoleSelect({
-  userId,
-  userEmail,
-  currentRole,
-  roleColors,
-  updateAction,
-}: RoleSelectProps) {
+export default function RoleSelect({ userId, userEmail, currentRole, updateAction }: Props) {
   const formRef = useRef<HTMLFormElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
   const [refusal, setRefusal] = useState("");
 
-  const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newRole = e.target.value;
-    if (confirm(`Change ${userEmail} role to ${newRole}?`)) {
-      formRef.current?.requestSubmit();
-    } else {
-      // Reset to original value
-      if (selectRef.current) {
-        selectRef.current.value = currentRole;
-      }
-    }
+  const putBack = () => {
+    if (selectRef.current) selectRef.current.value = currentRole;
+  };
+
+  const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    if (confirm(`Change ${userEmail} role to ${event.target.value}?`)) formRef.current?.requestSubmit();
+    else putBack();
   };
 
   return (
     <form
       ref={formRef}
-      action={async (formData) => setRefusal((await updateAction(formData)) || "")}
-      className="inline"
+      action={async (formData) => {
+        const reason = (await updateAction(formData)) || "";
+        setRefusal(reason);
+        if (reason) putBack();
+      }}
     >
       <input type="hidden" name="userId" value={userId} />
+      {/* A saved form resets to the role it was first drawn with, so draw it again. */}
       <select
+        key={currentRole}
         ref={selectRef}
         name="role"
+        aria-label={`Role for ${userEmail}`}
         defaultValue={currentRole}
         onChange={handleChange}
-        className={`rounded-full px-2 py-1 text-xs font-semibold ${
-          roleColors[currentRole] || roleColors.VIEWER
-        } border-0 focus:ring-2 focus:ring-blue-500 cursor-pointer`}
+        className={`${SELECT} min-w-28`}
       >
-        <option value="ADMIN">ADMIN</option>
-        <option value="STAFF">STAFF</option>
-        <option value="VIEWER">VIEWER</option>
+        {USER_ROLES.map((role) => (
+          <option key={role} value={role}>
+            {role}
+          </option>
+        ))}
       </select>
       {refusal && (
-        <span role="alert" className="block whitespace-normal text-red-700">
+        <span role="alert" className="block whitespace-normal text-danger">
           {refusal}
         </span>
       )}
     </form>
   );
 }
-
