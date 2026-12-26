@@ -6,7 +6,7 @@ import { FormField, Input, Textarea, cn } from "@steward-apps/ui";
 /** A field's `name` is also its id, so names must be unique on a page. */
 type Labelled = { name: string; label: string; helpText?: string; className?: string };
 
-const SELECT =
+export const SELECT =
   "h-11 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-surface";
 
 export function TextField({

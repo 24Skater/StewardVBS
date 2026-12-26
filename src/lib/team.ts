@@ -24,11 +24,14 @@ function mustBeId(userId: unknown) {
  * A server action that throws shows an error page with the message removed, so a
  * refusal is handed back as the sentence to show.
  */
-export async function sentenceIfRefused(change: () => Promise<void>): Promise<string | undefined> {
+export async function sentenceIfRefused(
+  change: () => Promise<void>,
+  notAllowed = NOT_ADMIN,
+): Promise<string | undefined> {
   try {
     await change()
   } catch (error) {
-    if (error instanceof UnauthorizedError || error instanceof ForbiddenError) return NOT_ADMIN
+    if (error instanceof UnauthorizedError || error instanceof ForbiddenError) return notAllowed
     if (error instanceof AppError) return error.message
     if (gaveUp(error)) return BUSY
     throw error

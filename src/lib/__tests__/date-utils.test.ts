@@ -5,7 +5,11 @@ import {
   toDateTimeLocal,
   isValidDate,
   ageOn,
+  dayKey,
+  eventDates,
+  timeRange,
 } from "../date-utils";
+import { inZone } from "@/test/pages";
 
 describe("getDayRange", () => {
   it("returns midnight-to-midnight for a Date object (July 4)", () => {
@@ -23,7 +27,6 @@ describe("getDayRange", () => {
   });
 
   it("accepts an ISO string and returns a valid range", () => {
-    // ISO date strings parse as UTC; we just check the range is valid (start < end)
     const { start, end } = getDayRange("2026-07-04");
     expect(start.getTime()).toBeLessThan(end.getTime());
     // end should be exactly 24h after start
@@ -120,5 +123,65 @@ describe("ageOn", () => {
     const leapDay = new Date("2020-02-29T00:00:00Z");
     expect(ageOn(new Date(2027, 1, 28), leapDay)).toBe(6);
     expect(ageOn(new Date(2027, 2, 1), leapDay)).toBe(7);
+  });
+});
+
+describe.each(["UTC", "America/Los_Angeles", "Pacific/Auckland"])("a server in %s", (zone) => {
+  it("reads a typed day as that day, not the one before", () =>
+    inZone(zone, () => {
+      const { start, end } = getDayRange("2026-06-15");
+      expect([start.getDate(), start.getHours()]).toEqual([15, 0]);
+      expect([end.getDate(), end.getHours()]).toEqual([16, 0]);
+    }));
+
+  it("files a moment under the day it falls on there", () =>
+    inZone(zone, () => {
+      expect(dayKey(new Date(2026, 5, 5, 0, 5))).toBe("2026-06-05");
+      expect(dayKey(new Date(2026, 5, 5, 23, 55))).toBe("2026-06-05");
+    }));
+
+  it("finds a check-in made late in the evening on the day it was made", () =>
+    inZone(zone, () => {
+      const checkIn = new Date(2026, 5, 15, 20, 30);
+      const { start, end } = getDayRange(dayKey(checkIn));
+      expect(checkIn >= start && checkIn < end).toBe(true);
+    }));
+
+  it("shows the event's days as they were typed", () =>
+    inZone(zone, () => {
+      const event = { startDate: new Date("2026-06-15"), endDate: new Date("2026-06-19") };
+      expect(eventDates(event)).toBe("June 15 – June 19, 2026");
+    }));
+});
+
+describe("getDayRange with something that is not a day", () => {
+  it.each(["yesterday", "2026-13-40", "15/06/2026"])("gives no valid start for %s", (day) => {
+    expect(isValidDate(getDayRange(day).start)).toBe(false);
+  });
+
+  it("covers all 25 hours of the day the clocks go back", () =>
+    inZone("America/New_York", () => {
+      const { start, end } = getDayRange("2026-11-01");
+      expect((end.getTime() - start.getTime()) / 3_600_000).toBe(25);
+    }));
+});
+
+describe("eventDates", () => {
+  const day = new Date("2026-06-15");
+
+  it.each([
+    ["no dates", { startDate: null, endDate: null }, null],
+    ["only a start", { startDate: day, endDate: null }, "June 15, 2026"],
+    ["only an end", { startDate: null, endDate: day }, "June 15, 2026"],
+    ["one day", { startDate: day, endDate: day }, "June 15, 2026"],
+  ])("with %s", (_name, event, expected) => {
+    expect(eventDates(event)).toBe(expected);
+  });
+});
+
+describe("timeRange", () => {
+  it("says when a session begins and ends", () => {
+    const session = { start: new Date(2026, 5, 15, 9, 0), end: new Date(2026, 5, 15, 13, 5) };
+    expect(timeRange(session).replace(/\s/g, " ")).toBe("9:00 AM – 1:05 PM");
   });
 });

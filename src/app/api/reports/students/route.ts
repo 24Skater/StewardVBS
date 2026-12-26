@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { errorResponse } from "@/lib/error-response";
 import { prisma } from "@/lib/prisma";
+import { ageOn } from "@/lib/date-utils";
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,26 +18,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Event ID is required" }, { status: 400 });
     }
 
-    // Build query conditions
-    const where: Record<string, unknown> = { eventId };
-    if (categoryFilter) {
-      where.category = categoryFilter;
-    }
-
-    // If filtering by teacher, get student IDs assigned to that teacher
-    let studentIds: number[] | null = null;
-    if (teacherIdFilter) {
-      const teacherAssignments = await prisma.studentTeacher.findMany({
-        where: { teacherId: Number(teacherIdFilter) },
-        select: { studentId: true },
-      });
-      studentIds = teacherAssignments.map((a) => a.studentId);
-      where.id = { in: studentIds };
+    const teacherId = teacherIdFilter ? Number(teacherIdFilter) : undefined;
+    if (teacherId !== undefined && !(Number.isInteger(teacherId) && teacherId > 0)) {
+      return NextResponse.json({ error: "Teacher is not valid" }, { status: 400 });
     }
 
     // Fetch students with related data
     const students = await prisma.student.findMany({
-      where,
+      where: {
+        events: { some: { eventId } },
+        ...(categoryFilter ? { category: categoryFilter } : {}),
+        ...(teacherId ? { teachers: { some: { teacherId } } } : {}),
+      },
       include: {
         payments: { where: { eventId }, take: 1 },
         attendances: { where: { eventId } },
@@ -49,9 +42,9 @@ export async function GET(request: NextRequest) {
 
     // Get teacher name for filter display
     let teacherName: string | undefined;
-    if (teacherIdFilter) {
+    if (teacherId) {
       const teacher = await prisma.teacher.findUnique({
-        where: { id: Number(teacherIdFilter) },
+        where: { id: teacherId },
         select: { name: true },
       });
       teacherName = teacher?.name;
@@ -62,12 +55,7 @@ export async function GET(request: NextRequest) {
       const result: Record<string, unknown> = {};
 
       // Calculate age if needed
-      const age = student.dateOfBirth
-        ? Math.floor(
-            (Date.now() - new Date(student.dateOfBirth).getTime()) /
-              (365.25 * 24 * 60 * 60 * 1000)
-          )
-        : null;
+      const age = student.dateOfBirth ? ageOn(new Date(), student.dateOfBirth) : null;
 
       const primaryParent = student.parents[0];
       const primaryEmergency = student.emergencyContacts[0];

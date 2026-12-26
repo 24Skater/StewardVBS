@@ -6,15 +6,17 @@ type Props = {
   title: string;
   description?: string;
   back?: { href: string; label: string };
+  /** Admin pages sit under the "Admin Panel" heading, so theirs is a second level. */
+  level?: "h1" | "h2";
   /** Buttons for the whole page. */
   children?: React.ReactNode;
 };
 
-export default function PageHeader({ title, description, back, children }: Props) {
+export default function PageHeader({ title, description, back, level: Heading = "h1", children }: Props) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-h1 text-foreground wrap-anywhere">{title}</h1>
+        <Heading className={`${Heading === "h1" ? "text-h1" : "text-h2"} text-foreground wrap-anywhere`}>{title}</Heading>
         {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
       <div className="flex flex-wrap gap-2 print:hidden">

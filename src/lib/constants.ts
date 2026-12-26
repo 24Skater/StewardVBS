@@ -45,6 +45,7 @@ export const MAX_FUTURE_YEARS = 10;
 export const MAX_NAME_LENGTH = 200;
 export const MAX_CATEGORY_NAME_LENGTH = 100;
 export const MAX_DESCRIPTION_LENGTH = 500;
+export const MAX_CATEGORY_ORDER = 10000;
 export const MAX_THEME_LENGTH = 200;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_LOCATION_LENGTH = 200;

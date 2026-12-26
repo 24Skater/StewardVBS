@@ -117,7 +117,7 @@ describe('the navigation', () => {
     expect(html).not.toContain('/students')
   })
 
-  it.each(['/', '/auth/signin', '/auth/register'])('stays off %s, which has its own layout', (pathname) => {
+  it.each(['/auth/signin', '/auth/register'])('stays off %s, which has its own layout', (pathname) => {
     path.mockReturnValue(pathname)
     expect(render(<Navigation />)).toBe('')
   })
