@@ -34,6 +34,15 @@ export function rootDomain(): string | null {
 }
 
 /**
+ * The variable that makes this a hosted install, or null on a self-hosted one.
+ * Hosted, churches and their first administrators come from the console.
+ */
+export function hostedBy(): 'PLATFORM_ROOT_DOMAIN' | 'PLATFORM_SERVICE_TOKEN' | null {
+  if (rootDomain()) return 'PLATFORM_ROOT_DOMAIN'
+  return process.env.PLATFORM_SERVICE_TOKEN ? 'PLATFORM_SERVICE_TOKEN' : null
+}
+
+/**
  * The root domain with any port removed.
  *
  * A Host header carries the port the browser dialled; a hostname comparison

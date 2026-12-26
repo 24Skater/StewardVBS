@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { Button } from "@steward-apps/ui";
 
 /**
  * The root error boundary.
@@ -29,42 +30,32 @@ export default function Error({
   }, [error]);
 
   return (
-    <main className="mx-auto flex min-h-[60vh] max-w-xl flex-col justify-center px-6 py-16">
-      <h1 className="text-3xl font-bold text-[var(--st-fg)]">Something went wrong</h1>
+    <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col justify-center px-6 py-16">
+      <h1 className="text-h1 text-foreground">Something went wrong</h1>
 
-      <p className="mt-4 text-[var(--st-muted)]">
+      <p className="mt-4 text-muted">
         That page could not be loaded. Trying again often works; if it does not,
         the cause is usually either a sign-in that has expired or a subscription
         that needs attention.
       </p>
 
       {error.digest && (
-        <p className="mt-3 font-mono text-xs text-[var(--st-muted)]">
+        <p className="mt-3 font-mono text-xs text-muted">
           Reference: {error.digest}
         </p>
       )}
 
       <div className="mt-8 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-lg bg-[var(--st-fg)] px-4 py-2 text-sm font-medium text-[var(--st-bg)] transition hover:opacity-90"
-        >
+        <Button type="button" onClick={reset} className="min-h-11">
           Try again
-        </button>
-        <Link
-          href="/billing/required"
-          className="rounded-lg border border-[var(--st-border)] px-4 py-2 text-sm font-medium text-[var(--st-fg)] transition hover:bg-[var(--st-bg)]"
-        >
-          Check the subscription
-        </Link>
-        <Link
-          href="/auth/signin"
-          className="rounded-lg px-4 py-2 text-sm font-medium text-[var(--st-muted)] transition hover:text-[var(--st-fg)]"
-        >
-          Sign in again
-        </Link>
+        </Button>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href="/billing/required">Check the subscription</Link>
+        </Button>
+        <Button asChild variant="ghost" className="min-h-11">
+          <Link href="/auth/signin">Sign in again</Link>
+        </Button>
       </div>
-    </main>
+    </div>
   );
 }

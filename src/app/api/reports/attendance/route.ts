@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { errorResponse } from "@/lib/error-response";
 import { prisma } from "@/lib/prisma";
+import { getDayRange, isValidDate } from "@/lib/date-utils";
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,22 +21,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Date is required" }, { status: 400 });
     }
 
-    // Parse date and create date range for that day
-    const date = new Date(dateStr);
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    // Build student query
-    const studentWhere: Record<string, unknown> = { eventId };
-    if (categoryFilter) {
-      studentWhere.category = categoryFilter;
+    const { start, end } = getDayRange(dateStr);
+    if (!isValidDate(start)) {
+      return NextResponse.json({ error: "Date is not a real day" }, { status: 400 });
     }
 
     // Get all students for the event
     const students = await prisma.student.findMany({
-      where: studentWhere,
+      where: {
+        events: { some: { eventId } },
+        ...(categoryFilter ? { category: categoryFilter } : {}),
+      },
       select: {
         id: true,
         name: true,
@@ -48,10 +44,7 @@ export async function GET(request: NextRequest) {
     const attendanceRecords = await prisma.attendance.findMany({
       where: {
         eventId,
-        date: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
+        date: { gte: start, lt: end },
       },
       select: {
         studentId: true,

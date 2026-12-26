@@ -97,6 +97,8 @@ export default function InvitationsList({ invitations }: InvitationsListProps) {
   function getTimeRemaining(expiresAt: Date) {
     const now = new Date();
     const expires = new Date(expiresAt);
+    // A church owner's invitation is dated year 9999: it waits until it is taken up.
+    if (expires.getUTCFullYear() >= 9999) return "Does not expire";
     const diff = expires.getTime() - now.getTime();
     const days = Math.floor(diff / (1000 * 60 * 60 * 24));
     const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));

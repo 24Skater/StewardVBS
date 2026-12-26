@@ -5,6 +5,7 @@ import "server-only";
 import { prisma } from "./prisma";
 import { unscopedPrisma } from "./prisma-unscoped";
 import { logger } from "./logger";
+import { hostedBy } from "./platform-domain";
 
 /**
  * Check if this is a fresh install (no users in database)
@@ -20,17 +21,35 @@ export async function isFirstLaunch(): Promise<boolean> {
   }
 }
 
+/** Counted across every church: it is a question about the installation. */
+const administrators = () => unscopedPrisma.membership.count({ where: { role: "ADMIN" } });
+
+let saidWhyClosed = false;
+
+/** Once: an operator with no administrator needs to know why there is no wizard. */
+async function sayWhyClosed(variable: string) {
+  if (saidWhyClosed) return;
+  const admins = await administrators().catch(() => null);
+  if (admins === null) return;
+  saidWhyClosed = true;
+  if (admins === 0) {
+    logger.warn(`[Setup] /setup is closed because ${variable} is set: administrators come from the console`);
+  }
+}
+
 /**
  * Check if setup is required (no admin users)
  */
 export async function needsSetup(): Promise<boolean> {
+  // Hosted, the wizard would hand a church to whoever got there first.
+  const variable = hostedBy();
+  if (variable) {
+    await sayWhyClosed(variable);
+    return false;
+  }
+
   try {
-    // Counted across every church, not within one. Setup is a question about
-    // the installation — "has anyone ever finished setting this up" — and on a
-    // fresh install there is no church for a scoped count to belong to.
-    const adminCount = await unscopedPrisma.membership.count({
-      where: { role: "ADMIN" },
-    });
+    const adminCount = await administrators();
     logger.info({ adminCount, needsSetup: adminCount === 0 }, '[Setup] Admin count checked');
     return adminCount === 0;
   } catch (error) {

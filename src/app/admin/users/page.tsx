@@ -7,6 +7,8 @@ import { changeRole, removeMember, sentenceIfRefused } from "@/lib/team";
 import { ValidationError } from "@/lib/errors";
 import RoleSelect from "@/components/RoleSelect";
 import ConfirmButton from "@/components/ConfirmButton";
+import PageHeader from "@/components/PageHeader";
+import { Badge, Button, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@steward-apps/ui";
 
 async function updateUserRole(formData: FormData) {
   "use server";
@@ -49,88 +51,54 @@ export default async function UsersPage() {
     role: membership.role,
   }));
 
-  const roleColors: Record<string, string> = {
-    ADMIN: "bg-purple-100 text-purple-800",
-    STAFF: "bg-blue-100 text-blue-800",
-    VIEWER: "bg-[var(--st-bg)] text-gray-800",
-  };
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-[var(--st-fg)]">Users</h2>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Manage user accounts and roles.
-          </p>
-        </div>
-        <Link
-          href="/admin/users/invite"
-          className="rounded-md bg-[var(--st-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--st-primary)]/90"
-        >
-          Invite User
-        </Link>
-      </div>
+      <PageHeader
+        level="h2"
+        title="Users"
+        description="Accounts are by invitation only. Remove anybody you do not recognise."
+      >
+        <Button asChild className="min-h-11">
+          <Link href="/admin/users/invite">Invite User</Link>
+        </Button>
+      </PageHeader>
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--st-border)] bg-[var(--st-surface)]">
-        <table className="min-w-full divide-y divide-[var(--st-border)]">
-          <thead className="bg-[var(--st-bg)]">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Name
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Email
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Role
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Status
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Created
-              </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--st-muted)]">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--st-border)] bg-[var(--st-surface)]">
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Person</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead className="hidden md:table-cell">Joined</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {users.map((user) => (
-              <tr key={user.id}>
-                <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-[var(--st-fg)]">
-                  {user.name || "—"}
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm text-[var(--st-muted)]">
-                  {user.email}
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm">
+              <TableRow key={user.id}>
+                <TableCell className="wrap-anywhere">
+                  {user.name && <span className="block font-medium text-foreground">{user.name}</span>}
+                  <span className="text-muted">{user.email}</span>
+                  {!user.emailVerified && (
+                    <Badge variant="warning" className="ml-2">
+                      Email not verified
+                    </Badge>
+                  )}
+                </TableCell>
+                <TableCell>
                   <RoleSelect
                     userId={user.id}
                     userEmail={user.email}
                     currentRole={user.role}
-                    roleColors={roleColors}
                     updateAction={updateUserRole}
                   />
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm">
-                  {user.emailVerified ? (
-                    <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">
-                      Verified
-                    </span>
-                  ) : (
-                    <span className="inline-flex rounded-full bg-yellow-100 px-2 py-1 text-xs font-semibold text-yellow-800">
-                      Pending
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-sm text-[var(--st-muted)]">
-                  {new Date(user.createdAt).toLocaleDateString()}
-                </td>
-                <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
+                </TableCell>
+                <TableCell className="hidden whitespace-nowrap md:table-cell">
+                  {user.createdAt.toLocaleDateString()}
+                </TableCell>
+                <TableCell className="text-right">
                   {user.id === session.user.id ? (
-                    <span className="text-[var(--st-muted)]">—</span>
+                    <span className="text-muted">You</span>
                   ) : (
                     <ConfirmButton
                       action={removeUser.bind(null, user.id)}
@@ -139,26 +107,12 @@ export default async function UsersPage() {
                       Remove<span className="sr-only"> {user.email}</span>
                     </ConfirmButton>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-            {users.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-sm text-[var(--st-muted)]">
-                  No users yet. Use Invite User to add one.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
-        <p className="text-sm text-blue-800">
-          <strong>Note:</strong> Accounts are by invitation only. Use the &quot;Invite User&quot;
-          button, and remove anybody you do not recognise.
-        </p>
-      </div>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

@@ -1,11 +1,17 @@
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import { ValidationError } from "@/lib/errors";
 import ConfirmButton from "@/components/ConfirmButton";
-import { ArrowLeft, AlertTriangle, ShieldAlert, Phone, Smartphone } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
+import { emergencyContactsOf } from "@/lib/student-contacts";
+import FormContactNotice from "@/components/FormContactNotice";
+import PageHeader from "@/components/PageHeader";
+import Section from "@/components/Section";
+import { PhoneLink } from "@/components/person";
+import { SelectField, TextField } from "@/components/form-fields";
+import { Alert, AlertDescription, Button } from "@steward-apps/ui";
 import { requireOrgId } from "@/lib/org-resolve";
 import { validateId } from "@/lib/resource-access";
 
@@ -58,6 +64,8 @@ async function deleteEmergencyContact(contactId: number, studentId: number) {
   revalidatePath(`/students/${studentId}/emergency`);
 }
 
+const RELATIONSHIPS = ["Aunt", "Uncle", "Grandparent", "Family Friend", "Neighbor", "Babysitter", "Other"];
+
 type Props = { params: Promise<{ id: string }> };
 
 export default async function EmergencyContactsPage({ params }: Props) {
@@ -76,162 +84,79 @@ export default async function EmergencyContactsPage({ params }: Props) {
 
   if (!student) return notFound();
 
+  const [first] = emergencyContactsOf(student);
   const addContactAction = addEmergencyContact.bind(null, id);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--st-fg)]"><ShieldAlert className="h-4 w-4" /> Emergency Contacts</h1>
-          <p className="mt-1 text-sm text-[var(--st-muted)]">
-            Manage emergency contacts for {student.name}
-          </p>
-        </div>
-        <Link
-          href={`/students/${id}`}
-          className="inline-flex items-center gap-1 rounded-md bg-[var(--st-bg)] px-3 py-1.5 text-sm hover:bg-gray-200"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to Profile
-        </Link>
-      </div>
+      <PageHeader
+        title="Emergency Contacts"
+        description={`Manage emergency contacts for ${student.name}`}
+        back={{ href: `/students/${id}`, label: "Back to Profile" }}
+      />
 
-      {/* Warning if no contacts */}
-      {student.emergencyContacts.length === 0 && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="flex items-center gap-1 text-sm text-red-800 font-medium">
-            <AlertTriangle className="h-4 w-4 flex-shrink-0" /> No emergency contacts added! Please add at least one emergency contact for this student.
-          </p>
-        </div>
+      {first?.fromForm && <FormContactNotice studentId={id} contact={first} />}
+      {!first?.phone && (
+        <Alert variant="danger">
+          <AlertDescription>
+            {first
+              ? `No phone number for ${first.name}! Please add an emergency contact who can be called.`
+              : "No emergency contacts added! Please add at least one emergency contact for this student."}
+          </AlertDescription>
+        </Alert>
       )}
 
-      {/* Current Contacts */}
       {student.emergencyContacts.length > 0 && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-6">
-          <h2 className="text-lg font-semibold text-red-900 mb-4">Current Emergency Contacts</h2>
-          <div className="space-y-4">
+        <Section title="Current Emergency Contacts" icon={ShieldAlert} tone="danger">
+          <ol className="space-y-3">
             {student.emergencyContacts.map((contact, index) => (
-              <div key={contact.id} className="flex items-start justify-between p-4 bg-[var(--st-surface)] rounded-lg border border-red-100">
-                <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-700 font-bold text-lg">
-                    {index + 1}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-[var(--st-fg)]">{contact.name}</span>
-                      {contact.relationship && (
-                        <span className="text-sm text-[var(--st-muted)]">({contact.relationship})</span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-sm text-[var(--st-muted)] space-y-1">
-                      <div className="flex items-center gap-1 font-medium"><Phone className="h-4 w-4" /> {contact.phone}</div>
-                      {contact.altPhone && (
-                        <div className="flex items-center gap-1"><Smartphone className="h-4 w-4" /> {contact.altPhone} (alternate)</div>
-                      )}
-                    </div>
-                  </div>
+              <li
+                key={contact.id}
+                className="flex items-start justify-between gap-3 rounded-md border border-border bg-surface p-3"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">
+                    {index + 1}. {contact.name}
+                    {contact.relationship && (
+                      <span className="text-sm text-muted"> ({contact.relationship})</span>
+                    )}
+                  </p>
+                  <PhoneLink number={contact.phone} />
+                  {contact.altPhone && <PhoneLink number={contact.altPhone} note="alternate" />}
                 </div>
                 <ConfirmButton
                   action={deleteEmergencyContact.bind(null, contact.id, id)}
                   confirmMessage={`Remove ${contact.name} as an emergency contact?`}
                 >
-                  Remove
+                  Remove<span className="sr-only"> {contact.name}</span>
                 </ConfirmButton>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ol>
+        </Section>
       )}
 
-      {/* Add Contact Form */}
-      <div className="rounded-lg border border-[var(--st-border)] bg-[var(--st-surface)] p-6">
-        <h2 className="text-lg font-semibold text-[var(--st-fg)] mb-4">Add Emergency Contact</h2>
+      <Section title="Add Emergency Contact">
         <form action={addContactAction} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="name" className="block text-sm font-medium text-[var(--st-fg)]">
-                Contact Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                id="name"
-                name="name"
-                required
-                className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="relationship" className="block text-sm font-medium text-[var(--st-fg)]">
-                Relationship
-              </label>
-              <select
-                id="relationship"
-                name="relationship"
-                className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-              >
-                <option value="">Select...</option>
-                <option value="Aunt">Aunt</option>
-                <option value="Uncle">Uncle</option>
-                <option value="Grandparent">Grandparent</option>
-                <option value="Family Friend">Family Friend</option>
-                <option value="Neighbor">Neighbor</option>
-                <option value="Babysitter">Babysitter</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="phone" className="block text-sm font-medium text-[var(--st-fg)]">
-                Phone Number <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="tel"
-                id="phone"
-                name="phone"
-                required
-                className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-                placeholder="(555) 123-4567"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="altPhone" className="block text-sm font-medium text-[var(--st-fg)]">
-                Alternate Phone
-              </label>
-              <input
-                type="tel"
-                id="altPhone"
-                name="altPhone"
-                className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-                placeholder="(555) 123-4567"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="priority" className="block text-sm font-medium text-[var(--st-fg)]">
-                Priority
-              </label>
-              <select
-                id="priority"
-                name="priority"
-                defaultValue="1"
-                className="mt-1 block w-full rounded-md border border-[var(--st-border)] px-3 py-2 shadow-sm focus:border-[var(--st-primary)] focus:outline-none focus:ring-[var(--st-primary)]"
-              >
-                <option value="1">1 - Primary (call first)</option>
-                <option value="2">2 - Secondary</option>
-                <option value="3">3 - Tertiary</option>
-              </select>
-            </div>
+            <TextField name="name" label="Contact Name" required />
+            <SelectField name="relationship" label="Relationship">
+              <option value="">Select...</option>
+              {RELATIONSHIPS.map((relationship) => (
+                <option key={relationship}>{relationship}</option>
+              ))}
+            </SelectField>
+            <TextField name="phone" label="Phone Number" type="tel" required placeholder="(555) 123-4567" />
+            <TextField name="altPhone" label="Alternate Phone" type="tel" placeholder="(555) 123-4567" />
+            <SelectField name="priority" label="Priority" defaultValue="1">
+              <option value="1">1 - Primary (call first)</option>
+              <option value="2">2 - Secondary</option>
+              <option value="3">3 - Tertiary</option>
+            </SelectField>
           </div>
-
-          <button
-            type="submit"
-            className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-          >
-            Add Emergency Contact
-          </button>
+          <Button type="submit" className="min-h-11">Add Emergency Contact</Button>
         </form>
-      </div>
+      </Section>
     </div>
   );
 }

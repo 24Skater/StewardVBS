@@ -75,6 +75,7 @@ services:
       # NextAuth - IMPORTANT: Update these
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NextAuth secret required}
       NEXTAUTH_URL: https://${DOMAIN:-vbs.yourchurch.org}
+      TZ: ${TZ:-UTC}
       
       # Email (optional - for magic link login)
       EMAIL_SERVER_HOST: ${EMAIL_SERVER_HOST:-}

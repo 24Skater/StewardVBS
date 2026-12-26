@@ -3,193 +3,133 @@
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
 import { usePathname } from "next/navigation";
+import { ChevronDown, LogOut, UserRound } from "lucide-react";
+import {
+  AppBar,
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  cn,
+} from "@steward-apps/ui";
 import { useBranding } from "./BrandingProvider";
-import { Button, Badge } from "@steward-apps/ui";
+import PhoneBar from "./PhoneBar";
+import { ADMIN, isCurrent, navLinksFor } from "./nav-links";
+
+const BAR = "print:hidden sm:px-6 lg:px-8";
+
+function Brand() {
+  const { logoUrl, siteName } = useBranding();
+  return (
+    <Link href="/" className="flex min-h-11 items-center gap-3">
+      {logoUrl && <img src={logoUrl} alt="" className="h-9 w-auto max-w-32 object-contain" />}
+      {/* Below a wide desktop there is room for the logo or the name, not both. */}
+      <span
+        className={cn(
+          "max-w-48 truncate text-lg md:max-w-32 lg:max-w-60",
+          logoUrl && "max-xl:sr-only"
+        )}
+      >
+        {siteName}
+      </span>
+    </Link>
+  );
+}
+
+const handleSignOut = () => signOut({ callbackUrl: "/" });
+
+function AccountMenu({ email, role }: { email?: string | null; role?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="min-h-11 gap-1" aria-label="Account">
+          <UserRound className="size-5" aria-hidden />
+          <ChevronDown className="size-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel className="flex items-center gap-2">
+          {email}
+          {role && <Badge variant="secondary">{role}</Badge>}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {role === "ADMIN" && (
+          <DropdownMenuItem asChild className="min-h-11 lg:hidden">
+            <Link href={ADMIN.href}>
+              <ADMIN.icon className="mr-2 size-4" aria-hidden />
+              {ADMIN.label}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={handleSignOut} className="min-h-11">
+          <LogOut className="mr-2 size-4" aria-hidden />
+          Sign Out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export default function Navigation() {
   const { data: session, status } = useSession();
   const pathname = usePathname();
-  const branding = useBranding();
 
-  // Don't show navigation on auth pages or home page (home has its own nav)
-  if (pathname?.startsWith("/auth") || pathname === "/") {
+  if (pathname?.startsWith("/auth")) {
     return null;
   }
 
-  const isActive = (path: string) => pathname === path;
-
-  if (status === "loading") {
-    return (
-      <header className="border-b border-[var(--st-border)] bg-[var(--st-surface)] shadow-sm">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            {branding.logoUrl && (
-              <img
-                src={branding.logoUrl}
-                alt="Logo"
-                className="h-8 w-auto"
-              />
-            )}
-            <span className="text-lg font-semibold text-[var(--st-primary)]">
-              {branding.siteName}
-            </span>
-          </div>
-          <div className="text-sm text-[var(--st-muted)]">Loading...</div>
-        </nav>
-      </header>
-    );
-  }
-
   if (!session?.user) {
-    return (
-      <header className="border-b border-[var(--st-border)] bg-[var(--st-surface)] shadow-sm">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            {branding.logoUrl && (
-              <img
-                src={branding.logoUrl}
-                alt="Logo"
-                className="h-8 w-auto"
-              />
-            )}
-            <span className="text-lg font-semibold text-[var(--st-primary)]">
-              {branding.siteName}
-            </span>
-          </Link>
-          <Button asChild variant="primary" size="sm">
-            <Link href="/auth/signin">Sign In</Link>
-          </Button>
-        </nav>
-      </header>
+    const signIn = (
+      <Button asChild className="min-h-11">
+        <Link href="/auth/signin">Sign In</Link>
+      </Button>
     );
+    return <AppBar brand={<Brand />} actions={status === "loading" ? null : signIn} className={BAR} />;
   }
 
-  const canAccessStaffRoutes =
-    session.user?.role === "ADMIN" || session.user?.role === "STAFF";
+  const { email, role } = session.user;
+  const { main, more } = navLinksFor(role);
 
   return (
-    <header className="border-b border-[var(--st-border)] bg-[var(--st-surface)] shadow-sm">
-      <nav className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-8">
-            <Link
-              href="/"
-              className="flex items-center gap-3 hover:opacity-90"
-            >
-              {branding.logoUrl && (
-                <img
-                  src={branding.logoUrl}
-                  alt="Logo"
-                  className="h-10 w-auto"
-                />
-              )}
-              <div>
-                <span className="text-lg font-semibold text-[var(--st-primary)]">
-                  {branding.siteName}
-                </span>
-                {branding.tagline && (
-                  <p className="text-xs text-[var(--st-muted)] -mt-0.5">{branding.tagline}</p>
-                )}
-              </div>
-            </Link>
-            <div className="flex space-x-4">
+    <>
+      <AppBar
+        sticky
+        brand={<Brand />}
+        actions={
+          <div className="hidden md:block">
+            <AccountMenu email={email} role={role} />
+          </div>
+        }
+        className={BAR}
+      >
+        <nav aria-label="Main" className="hidden md:flex">
+          {[...main, ...more].map(({ href, label }) => {
+            const current = isCurrent(pathname, href);
+            return (
               <Link
-                href="/dashboard"
-                className={`text-sm font-medium ${
-                  isActive("/dashboard")
-                    ? "text-[var(--st-primary)]"
-                    : "text-[var(--st-muted)]"
-                }`}
+                key={href}
+                href={href}
+                aria-current={current ? "page" : undefined}
+                className={cn(
+                  "flex min-h-14 items-center whitespace-nowrap border-b-2 px-1.5 text-sm font-medium lg:px-3",
+                  current
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted hover:text-foreground",
+                  // Seven links do not fit a tablet; the account menu has this one there.
+                  href === ADMIN.href && "max-lg:hidden"
+                )}
               >
-                Dashboard
+                {label}
               </Link>
-              {canAccessStaffRoutes && (
-                <>
-                  <Link
-                    href="/students"
-                    className={`text-sm font-medium ${
-                      isActive("/students")
-                        ? "text-[var(--st-primary)]"
-                        : "text-[var(--st-muted)]"
-                    }`}
-                  >
-                    Students
-                  </Link>
-                  <Link
-                    href="/checkin"
-                    className={`text-sm font-medium ${
-                      isActive("/checkin")
-                        ? "text-[var(--st-primary)]"
-                        : "text-[var(--st-muted)]"
-                    }`}
-                  >
-                    Check-In
-                  </Link>
-                  <Link
-                    href="/attendance"
-                    className={`text-sm font-medium ${
-                      isActive("/attendance")
-                        ? "text-[var(--st-primary)]"
-                        : "text-[var(--st-muted)]"
-                    }`}
-                  >
-                    Attendance
-                  </Link>
-                  <Link
-                    href="/schedule"
-                    className={`text-sm font-medium ${
-                      isActive("/schedule")
-                        ? "text-[var(--st-primary)]"
-                        : "text-[var(--st-muted)]"
-                    }`}
-                  >
-                    Schedule
-                  </Link>
-                  <Link
-                    href="/reports"
-                    className={`text-sm font-medium ${
-                      pathname?.startsWith("/reports")
-                        ? "text-[var(--st-primary)]"
-                        : "text-[var(--st-muted)]"
-                    }`}
-                  >
-                    Reports
-                  </Link>
-                </>
-              )}
-              {session.user?.role === "ADMIN" && (
-                <Link
-                  href="/admin"
-                  className={`text-sm font-medium ${
-                    pathname?.startsWith("/admin")
-                      ? "text-[var(--st-primary)]"
-                      : "text-[var(--st-muted)]"
-                  }`}
-                >
-                  Admin
-                </Link>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center space-x-4">
-            <span className="text-sm text-[var(--st-fg)]">
-              {session.user?.email}
-              {session.user?.role && (
-                <Badge variant="secondary" className="ml-2">
-                  {session.user.role}
-                </Badge>
-              )}
-            </span>
-            <Button
-              onClick={() => signOut({ callbackUrl: "/" })}
-              variant="outline"
-              size="sm"
-            >
-              Sign Out
-            </Button>
-          </div>
-        </div>
-      </nav>
-    </header>
+            );
+          })}
+        </nav>
+      </AppBar>
+      <PhoneBar main={main} more={more} pathname={pathname} email={email} onSignOut={handleSignOut} />
+    </>
   );
 }

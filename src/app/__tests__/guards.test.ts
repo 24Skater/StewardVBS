@@ -56,6 +56,7 @@ const PUBLIC = new Set([
   'app/api/auth/forgot-password/route.ts',
   'app/api/auth/register/route.ts',
   'app/api/auth/reset-password/route.ts',
+  'app/api/branding/icon/route.ts',
   'app/api/health/route.ts',
   'app/api/health/live/route.ts',
   'app/api/health/ready/route.ts',

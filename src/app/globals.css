@@ -1,32 +1,31 @@
 /* src/app/globals.css */
-@import "tailwindcss";
-@import "@steward-apps/tokens/css";
+@import "@steward-apps/ui/styles"; /* brings in Tailwind and the base tokens */
 @import "@steward-apps/tokens/themes/vbs";
 
-@layer base {
-  body {
-    background: var(--st-bg);
-    color: var(--st-fg);
+@config "../../tailwind.config.mjs";
+@source "../../node_modules/@steward-apps/ui/dist";
+
+/*
+ * Screens not rebuilt yet put white words on the main colour, and use it for
+ * words. A church can pick a colour where neither can be read. Remove this once
+ * the brand-colours test lists every screen.
+ */
+.bg-\[var\(--st-primary\)\].text-white {
+  color: var(--st-primaryFg);
+}
+.text-\[var\(--st-primary\)\] {
+  color: var(--st-link);
+}
+
+/* The phone bar is fixed, so leave room for it below the page. */
+@media (width < 48rem) {
+  body:has([data-phone-bar]) {
+    padding-bottom: 4rem;
   }
-  header {
-    background: var(--st-surface);
-    box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
-  }
-  nav a {
-    color: var(--st-link);
-    text-decoration: none;
-  }
-  nav a:hover {
-    color: var(--st-primary);
-  }
-  main {
-    padding: 1.5rem;
-  }
-  footer {
-    background: var(--st-surface);
-    text-align: center;
-    font-size: 0.875rem;
-    color: var(--st-muted);
-    padding: 1rem;
+}
+
+@media print {
+  body:has([data-phone-bar]) {
+    padding-bottom: 0;
   }
 }

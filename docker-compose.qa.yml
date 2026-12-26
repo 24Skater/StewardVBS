@@ -36,6 +36,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-vbsdb_qa}?schema=public
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3001}
+      TZ: ${TZ:-UTC}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
       EMAIL_FROM: ${EMAIL_FROM:-noreply@example.com}
       EMAIL_SERVER_HOST: ${EMAIL_SERVER_HOST:-}
